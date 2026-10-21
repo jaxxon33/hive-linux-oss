@@ -15,6 +15,22 @@ pub struct Paths {
     pub data_dir: PathBuf,
 }
 
+/// Android processes have no HOME/XDG environment, so `dirs` returns None there.
+/// The app's private writable directory is `/data/data/<package>`, and the first
+/// NUL-separated token of `/proc/self/cmdline` is exactly that package name.
+/// Returns None on desktop (cmdline is a path without a dot, or unreadable).
+fn android_private_dir() -> Option<PathBuf> {
+    let cmdline = std::fs::read("/proc/self/cmdline").ok()?;
+    let pkg = String::from_utf8_lossy(cmdline.split(|b| *b == 0).next()?).into_owned();
+    if pkg.contains('.') && !pkg.contains('/') {
+        let mut dir = PathBuf::from("/data/data");
+        dir.push(pkg);
+        Some(dir)
+    } else {
+        None
+    }
+}
+
 impl Paths {
     /// `HIVE_CONFIG_DIR` / `HIVE_DATA_DIR` override the XDG locations (tests, e2e).
     pub fn discover() -> Self {
@@ -23,19 +39,14 @@ impl Paths {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         };
+        let fallback = || android_private_dir().unwrap_or_else(|| PathBuf::from("."));
         // The folders keep the pre-rename name (hive-desktop until 2026-10-11)
         // so existing settings, drafts and in-flight sends carry over.
         Self {
-            config_dir: env("HIVE_CONFIG_DIR").unwrap_or_else(|| {
-                dirs::config_dir()
-                    .unwrap_or_else(|| PathBuf::from("."))
-                    .join("hive-desktop")
-            }),
-            data_dir: env("HIVE_DATA_DIR").unwrap_or_else(|| {
-                dirs::data_dir()
-                    .unwrap_or_else(|| PathBuf::from("."))
-                    .join("hive-desktop")
-            }),
+            config_dir: env("HIVE_CONFIG_DIR")
+                .unwrap_or_else(|| dirs::config_dir().unwrap_or_else(fallback).join("hive-desktop")),
+            data_dir: env("HIVE_DATA_DIR")
+                .unwrap_or_else(|| dirs::data_dir().unwrap_or_else(fallback).join("hive-desktop")),
         }
     }
 }
