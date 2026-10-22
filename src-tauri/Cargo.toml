@@ -37,6 +37,12 @@ rand = "0.8"
 dirs = "5"
 rpassword = "7"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# JNI bridge to the Android Keystore (keystore_android.rs). Versions match what
+# the tauri/wry tree already resolves, so the lockfile does not grow.
+jni = "0.21"
+ndk-context = "0.1"
+
 [dev-dependencies]
 axum = "0.7"
 tempfile = "3"

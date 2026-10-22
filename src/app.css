@@ -198,3 +198,22 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
 .settings { display: grid; gap: 24px; max-width: 720px; }
 .settings section { display: grid; gap: 10px; }
 .pair-code { font: 700 40px ui-monospace, monospace; letter-spacing: 4px; }
+
+/* Phone layout (Android, Phase 2). Narrow screens get the same decisions as
+   the iPhone app: a wrapping header, bigger hex labels, one-column thread. */
+@media (max-width: 600px) {
+  .screen { padding: 10px; gap: 8px; }
+  .title { font-size: 20px; }
+  .btn { padding: 8px 12px; }
+  .counts { gap: 8px; }
+  .count { padding: 6px 10px; }
+  .hex .label .name { font-size: 14px; -webkit-line-clamp: 2; }
+  .hex .label .big { font-size: 28px; }
+  .hex .label .sub { font-size: 12px; }
+  textarea { min-height: 120px; }
+  .thread-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }
+  .actions { max-height: 40vh; }
+  .settings { gap: 18px; }
+  .pair-code { font-size: 34px; letter-spacing: 3px; }
+  .message { padding: 10px 12px; }
+}

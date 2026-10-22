@@ -1,6 +1,7 @@
 node_modules/
 dist/
 target/
-src-tauri/gen/
+src-tauri/gen/*
+!src-tauri/gen/android/
 *.log
 .scratch/

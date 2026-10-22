@@ -7,6 +7,8 @@ pub mod desktop;
 pub mod error;
 pub mod hosting;
 pub mod keystore;
+#[cfg(target_os = "android")]
+pub mod keystore_android;
 pub mod publisher;
 pub mod routines;
 pub mod signing;

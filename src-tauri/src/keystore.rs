@@ -149,6 +149,14 @@ impl Vault {
         }
     }
     pub fn system() -> Self {
+        #[cfg(target_os = "android")]
+        {
+            // No Secret Service exists on Android; the Keystore-backed store
+            // writes ciphertext into the app's private directory.
+            let dir = crate::state::Paths::discover().data_dir.join("secrets");
+            return Self::new(Arc::new(crate::keystore_android::AndroidKeystoreStore::new(dir)));
+        }
+        #[cfg(not(target_os = "android"))]
         Self::new(Arc::new(SecretServiceStore))
     }
 
