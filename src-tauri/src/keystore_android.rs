@@ -135,7 +135,8 @@ fn keystore_key<'e>(env: &mut jni::JNIEnv<'e>) -> Result<JObject<'e>> {
         &[JValue::Object(&block_modes)],
     )
     .map_err(|e| jni_err("setBlockModes", e))?;
-    let paddings = string_array(env, &["None"], "paddings")?;
+    // KeyProperties.ENCRYPTION_PADDING_NONE is the string "NoPadding".
+    let paddings = string_array(env, &["NoPadding"], "paddings")?;
     env.call_method(
         &builder,
         "setEncryptionPaddings",
@@ -190,23 +191,29 @@ fn with_key<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Result<T>) 
     // are the JVM and the Activity context handed to us by the runtime.
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| jni_err("JavaVM", e))?;
     let mut env = vm.attach_current_thread().map_err(|e| jni_err("attach", e))?;
-    let key = keystore_key(&mut env)?;
-    f(&mut env, &key)
+    let result = keystore_key(&mut env).and_then(|key| f(&mut env, &key));
+    // A failed JNI call leaves its Java exception pending, and Android kills
+    // the app when the thread returns with one. Log it and clear it so the
+    // caller gets an ordinary error instead.
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result
 }
 
 fn cipher_in<'e>(env: &mut jni::JNIEnv<'e>, mode: jint, key: &JObject<'_>, iv: Option<&[u8]>) -> Result<JObject<'e>> {
     let algorithm = env
         .new_string("AES/GCM/NoPadding")
         .map_err(|e| jni_err("cipher algorithm", e))?;
-    let provider = env
-        .new_string("AndroidKeyStore")
-        .map_err(|e| jni_err("cipher provider", e))?;
+    // No provider argument: "AndroidKeyStore" offers no Cipher. A Keystore
+    // key passed to init() routes the default Cipher to the Keystore.
     let cipher = env
         .call_static_method(
             "javax/crypto/Cipher",
             "getInstance",
-            "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;",
-            &[JValue::Object(&algorithm), JValue::Object(&provider)],
+            "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+            &[JValue::Object(&algorithm)],
         )
         .map_err(|e| jni_err("cipher getInstance", e))?
         .l()
