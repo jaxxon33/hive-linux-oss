@@ -18,7 +18,9 @@ use zeroize::Zeroizing;
 
 /// Keeps desktop and Android namespaces aligned with the desktop keyring.
 const SERVICE: &str = "au.net.x.hive-desktop";
-const KEY_ALIAS: &str = "hive-secret-key-v1";
+/// v1 keys were generated encrypt-only (purpose 1), so nothing written with
+/// them can be read back; v2 is generated with both purposes.
+const KEY_ALIAS: &str = "hive-secret-key-v2";
 /// GCM tag length in bits, and the IV length Android's Keystore mandates.
 const GCM_TAG_BITS: jint = 128;
 const GCM_IV_BYTES: usize = 12;
@@ -114,7 +116,8 @@ fn keystore_key<'e>(env: &mut jni::JNIEnv<'e>) -> Result<JObject<'e>> {
         return Ok(key);
     }
 
-    // PURPOSE_ENCRYPT_DECRYPT == 1.
+    // KeyProperties.PURPOSE_ENCRYPT (1) | PURPOSE_DECRYPT (2). Encrypt alone
+    // makes every decrypt fail with INCOMPATIBLE_PURPOSE.
     let builder_class = env
         .find_class("android/security/keystore/KeyGenParameterSpec$Builder")
         .map_err(|e| jni_err("builder class", e))?;
@@ -122,7 +125,7 @@ fn keystore_key<'e>(env: &mut jni::JNIEnv<'e>) -> Result<JObject<'e>> {
         .new_object(
             &builder_class,
             "(Ljava/lang/String;I)V",
-            &[JValue::Object(&alias), JValue::Int(1)],
+            &[JValue::Object(&alias), JValue::Int(3)],
         )
         .map_err(|e| jni_err("builder ctor", e))?;
     // Without these the key is generated with the provider-default block
@@ -239,8 +242,8 @@ fn cipher_in<'e>(env: &mut jni::JNIEnv<'e>, mode: jint, key: &JObject<'_>, iv: O
             env.call_method(
                 &cipher,
                 "init",
-                "(ILjava/security/spec/AlgorithmParameterSpec;Ljava/security/Key;)V",
-                &[JValue::Int(mode), JValue::Object(&spec), JValue::Object(key)],
+                "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
+                &[JValue::Int(mode), JValue::Object(key), JValue::Object(&spec)],
             )
             .map_err(|e| jni_err("cipher init with iv", e))?;
         }
