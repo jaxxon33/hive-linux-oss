@@ -187,6 +187,7 @@ label.field { display: grid; gap: 4px; }
 .menu button { background: none; border: 0; text-align: left; padding: 6px 10px; border-radius: 6px; }
 .menu button:hover, .menu button:focus-visible { background: var(--border); outline: none; }
 .relative { position: relative; }
+.snooze-menu { top: 100%; left: 0; }
 .card { background: var(--elevated); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
 .card.link { text-align: left; width: 100%; }
 .card.link:hover { border-color: var(--accent); }
@@ -222,6 +223,10 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
   .actions .card > .row > b, .actions .card > .row > .spacer { display: none; }
   .actions .card > .row { gap: 8px; }
   .actions .tiles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* The action bar scrolls and would clip the Snooze menu: show it as a sheet
+     along the bottom of the screen instead. */
+  .snooze-menu { position: fixed; top: auto; left: 10px; right: 10px; bottom: 10px; }
+  .snooze-menu button { padding: 12px 14px; }
   .actions .tiles > * { flex: none; }
   .keys { display: none; }
   .settings { gap: 18px; }
