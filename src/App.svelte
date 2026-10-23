@@ -27,6 +27,7 @@
     // First run: no server yet, so go straight to Settings.
     if (!hive.hasServer) hive.go({ name: 'settings' })
     ready = true
+    ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
   })
 
   function typing(target: EventTarget | null): boolean {
@@ -61,6 +62,14 @@
 
   // MainActivity.kt calls this for the system back button and gesture.
   ;(window as unknown as { __hiveBack?: () => boolean }).__hiveBack = goBackOneLevel
+
+  // MainActivity.kt calls this when a notification is tapped. Set only once
+  // the app has loaded, so a cold start waits for the first triage load.
+  function openFromNotification(rootId: string, channelId: string | null): boolean {
+    hive.modal = null
+    hive.openThread({ rootId, channelId: channelId ?? undefined })
+    return true
+  }
 
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
   function onkeydown(e: KeyboardEvent) {
