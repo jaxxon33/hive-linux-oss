@@ -41,6 +41,27 @@
     return !!el && (el.tagName === 'BUTTON' || el.tagName === 'A' || !!el.closest('button, a'))
   }
 
+  /** Esc and Android's back gesture: close a dialog or menu, else go up one level.
+   *  False when there is nowhere to go, so Android can leave the app. */
+  function goBackOneLevel(): boolean {
+    if (hive.modal) {
+      if (!hive.modalBusy) hive.modal = null
+      return true
+    }
+    // Closing the Snooze menu stays in the thread.
+    if (hive.threadHandlers?.dismiss()) return true
+    // Closing the deck's Snooze choices keeps the card.
+    if (hive.deckHandlers?.dismiss()) return true
+    if (hive.path.length > 0 && (hive.hasServer || hive.route.name !== 'settings')) {
+      hive.back()
+      return true
+    }
+    return false
+  }
+
+  // MainActivity.kt calls this for the system back button and gesture.
+  ;(window as unknown as { __hiveBack?: () => boolean }).__hiveBack = goBackOneLevel
+
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
   function onkeydown(e: KeyboardEvent) {
     // Ctrl+Z undoes the last settle/snooze while its toast shows.
@@ -51,15 +72,7 @@
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.key === 'Escape') {
-      if (hive.modal) {
-        if (!hive.modalBusy) hive.modal = null
-      } else if (hive.threadHandlers?.dismiss()) {
-        // Esc closed the Snooze menu; stay in the thread.
-      } else if (hive.deckHandlers?.dismiss()) {
-        // Esc closed the deck's Snooze choices; the card stays.
-      } else if (hive.path.length > 0 && (hive.hasServer || hive.route.name !== 'settings')) {
-        hive.back()
-      }
+      goBackOneLevel()
       e.preventDefault()
       return
     }

@@ -212,7 +212,18 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
   .hex .label .sub { font-size: 12px; }
   textarea { min-height: 120px; }
   .thread-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }
-  .actions { max-height: 40vh; }
+  /* Like the iPhone: messages fill the screen above a short action bar with
+     Settle, Snooze and Next on one row and the agent tiles scrolling sideways. */
+  .actions { max-height: 45vh; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .actions .subject { font-size: 15px; -webkit-line-clamp: 2; }
+  .actions .buttons { flex-wrap: nowrap; }
+  .actions [data-testid='next'] { margin-left: auto; }
+  .actions .card { padding: 0; background: none; border: 0; gap: 8px; }
+  .actions .card > .row > b, .actions .card > .row > .spacer { display: none; }
+  .actions .card > .row { gap: 8px; }
+  .actions .tiles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .actions .tiles > * { flex: none; }
+  .keys { display: none; }
   .settings { gap: 18px; }
   .pair-code { font-size: 34px; letter-spacing: 3px; }
   .message { padding: 10px 12px; }
