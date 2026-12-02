@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ThreadReadingProgress,
+  loadLastRead,
+  newerBelowFor,
+  openPosition,
+  saveLastRead,
+  settleItem,
+  settleState,
+  visibleBottoms,
+} from './reading'
+
+const ids = ['a', 'b', 'c', 'd']
+
+describe('ThreadReadingProgress', () => {
+  it('counts every message as unread before anything is reached', () => {
+    expect(new ThreadReadingProgress().newerBelow(ids)).toBe(4)
+  })
+  it('has nothing to read in an empty thread', () => {
+    expect(new ThreadReadingProgress().newerBelow([])).toBeNull()
+  })
+  it('counts the messages below the furthest one reached', () => {
+    const p = new ThreadReadingProgress()
+    p.reach(['a', 'b'])
+    expect(p.newerBelow(ids)).toBe(2)
+    p.reach(['d'])
+    expect(p.newerBelow(ids)).toBe(0)
+  })
+  it('keeps the furthest reached message when scrolling back up', () => {
+    const p = new ThreadReadingProgress()
+    p.reach(['a', 'b', 'c', 'd'])
+    p.reach(['a']) // scrolled back up
+    expect(p.newerBelow(ids)).toBe(0)
+  })
+  it('requires a new reply to be reached separately', () => {
+    const p = new ThreadReadingProgress()
+    p.reach(ids)
+    expect(p.newerBelow([...ids, 'e'])).toBe(1)
+    p.reach(['e'])
+    expect(p.newerBelow([...ids, 'e'])).toBe(0)
+  })
+})
+
+describe('visibleBottoms', () => {
+  it('reaches a message once its bottom is inside the viewport', () => {
+    expect(visibleBottoms({ a: 120, b: 600, c: 601, d: 900, e: -5 }, 600).sort()).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('Settle rule', () => {
+  it('stays disabled with "N newer below" until the newest message has been reached', () => {
+    expect(settleState(3)).toEqual({ canSettle: false, hint: '3 newer below' })
+    expect(settleState(1)).toEqual({ canSettle: false, hint: '1 newer below' })
+    expect(settleState(0)).toEqual({ canSettle: true, hint: null })
+  })
+  it('stays disabled while the thread is loading', () => {
+    expect(settleState(null)).toEqual({ canSettle: false, hint: 'Loading messages…' })
+  })
+  it('needs the thread last event in the loaded events and no load error', () => {
+    const p = new ThreadReadingProgress()
+    p.reach(ids)
+    expect(newerBelowFor(p, 'd', ids, false)).toBe(0)
+    expect(newerBelowFor(p, 'zzz', ids, false)).toBeNull()
+    expect(newerBelowFor(p, 'd', ids, true)).toBeNull()
+  })
+  it('a reply arriving after reading disables Settle again', () => {
+    const p = new ThreadReadingProgress()
+    p.reach(ids)
+    const more = [...ids, 'e']
+    expect(settleState(newerBelowFor(p, 'e', more, false)).canSettle).toBe(false)
+  })
+  it('settles up to the last loaded event, not the thread summary', () => {
+    const thread = { rootId: 'r', lastId: 'summary-last', lastAt: '2026-01-01T00:00:00Z' }
+    const events = [
+      { id: 'a', createdAt: '2026-01-01T00:00:01Z' },
+      { id: 'b', createdAt: '2026-01-01T00:00:02Z' },
+    ]
+    expect(settleItem(thread, events)).toEqual({ rootId: 'r', upTo: 'b', upToAt: '2026-01-01T00:00:02Z' })
+    expect(settleItem(thread, [])).toEqual({ rootId: 'r', upTo: 'summary-last', upToAt: '2026-01-01T00:00:00Z' })
+  })
+})
+
+describe('openPosition', () => {
+  const thread = ['root', 'a', 'paul', 'b', 'c']
+  it('has nowhere to open in an empty thread', () => {
+    expect(openPosition([], null, new Set())).toBeNull()
+  })
+  it('opens at the newest message when nothing is known to be read', () => {
+    expect(openPosition(thread, null, new Set())).toBe('c')
+    expect(openPosition(thread, 'gone', new Set())).toBe('c')
+  })
+  it('opens just below the last message read', () => {
+    expect(openPosition(thread, 'a', new Set())).toBe('paul')
+    expect(openPosition(thread, 'c', new Set())).toBe('c')
+  })
+  it("counts Paul's own message as read up to there", () => {
+    expect(openPosition(thread, 'a', new Set(['paul']))).toBe('b')
+    expect(openPosition(thread, null, new Set(['paul']))).toBe('b')
+    expect(openPosition(thread, 'b', new Set(['paul']))).toBe('c')
+  })
+})
+
+describe('last read message', () => {
+  const values = new Map<string, string>()
+  globalThis.localStorage = {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => void values.set(k, v),
+  } as Storage
+  it('is kept per thread and only moves forward', () => {
+    expect(loadLastRead('one')).toBeNull()
+    saveLastRead('one', thread(), 'b')
+    expect(loadLastRead('one')).toBe('b')
+    saveLastRead('one', thread(), 'a')
+    expect(loadLastRead('one')).toBe('b')
+    saveLastRead('one', thread(), 'c')
+    expect(loadLastRead('one')).toBe('c')
+    expect(loadLastRead('two')).toBeNull()
+  })
+  function thread() {
+    return ['root', 'a', 'b', 'c']
+  }
+})
+
+describe('furthest reached', () => {
+  it('is the latest reached message in thread order', () => {
+    const p = new ThreadReadingProgress()
+    expect(p.furthest(['a', 'b'])).toBeNull()
+    p.reach(['b', 'a'])
+    expect(p.furthest(['a', 'b', 'c'])).toBe('b')
+  })
+})

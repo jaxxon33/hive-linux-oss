@@ -1,0 +1,506 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from 'svelte'
+  import { api as serverApi, errorMessage } from '../lib/api'
+  import {
+    ThreadReadingProgress,
+    loadLastRead,
+    newerBelowFor,
+    openPosition,
+    saveLastRead,
+    settleItem,
+    settleState,
+    visibleBottoms,
+  } from '../lib/reading'
+  import { hive } from '../lib/store.svelte'
+  import { bindConnection } from '../lib/connection'
+  const openedConnection = hive.connectionEpoch
+  const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
+  import { SNOOZE_PRESETS, canWake, channelTitle, localInputValue, snoozeTimeSuggestion, snoozeUntilIso, threadStatusLine } from '../lib/triage'
+  import type { Member, ThreadEvent, ThreadRead } from '../lib/types'
+  import { isOwner, itemKey, latestReply, threadItems, type ProgressCard as ProgressCardData } from '../lib/progress'
+  import { approvalAction, approvalReply, latestApprovalIds, type ApprovalDecision } from '../lib/approvals'
+  import { offersQuickReply, quickReplies, quickReplyAnswered, quickReplyText, type QuickReply } from '../lib/quick-replies'
+  import Reactions from './Reactions.svelte'
+  import type { ReactionSnapshot } from '../lib/tools'
+  import AgentTile from './AgentTile.svelte'
+  import Message from './Message.svelte'
+  import ProgressCard from './ProgressCard.svelte'
+  import { sortRecipients } from '../lib/recipient-order'
+
+  let { rootId }: { rootId: string } = $props()
+
+  const thread = $derived(hive.threadById(rootId))
+
+  let reactions = $state<ReactionSnapshot>({items:[],truncated:false})
+  let reactionError = $state<string|null>(null)
+  let read = $state<ThreadRead | null>(null)
+  let loadError = $state<string | null>(null)
+  let members = $state<Member[]>([])
+  let membersError = $state<string | null>(null)
+  let mediaHost = $state<string | null>(null)
+  let scroller: HTMLElement | undefined = $state()
+  let width = $state(1000)
+  let showSnooze = $state(false)
+  // "Set time…" in the Snooze menu reveals a date and time picker (Paul, 2026-10-17).
+  let pickTime = $state(false)
+  let snoozeAt = $state('')
+  $effect(() => {
+    if (!showSnooze) pickTime = false
+  })
+  let busy = $state(false)
+  let acceptError = $state<string | null>(null)
+  type QuickSelection = { event: ThreadEvent; reply: QuickReply; owner: string; channelId: string; rootId: string }
+  let quickPending = $state.raw<QuickSelection | null>(null)
+  let quickSending = $state(false)
+  let quickDelivered = $state<Record<string, boolean>>({})
+  let quickFailures = $state<Record<string, { selection: QuickSelection; message: string }>>({})
+  let quickTimer: ReturnType<typeof setTimeout> | undefined
+
+  let progress = new ThreadReadingProgress()
+  let reachedTick = $state(0)
+  let loadedRoot = ''
+  /** The thread that has already scrolled to its opening position. */
+  let openedRoot = ''
+  let highlightId = $state<string | null>(null)
+
+  const compact = $derived(width < 860)
+
+  // Load the thread, and again whenever its newest event changes.
+  $effect(() => {
+    const root = rootId
+    const focus = hive.focusRequest?.rootId === root ? hive.focusRequest.eventId : null
+    void thread?.lastId
+    let cancelled = false
+    untrack(() => {
+      if (loadedRoot !== root) {
+        undoQuickReply()
+        read = null
+        progress = new ThreadReadingProgress()
+        loadedRoot = root
+        reachedTick++
+      }
+      loadError = null
+      highlightId = focus
+    })
+    const pending = focus ? api.thread(root, focus) : api.thread(root)
+    pending
+      .then((r) => {
+        if (!cancelled) read = r
+      })
+      .catch((e) => {
+        if (!cancelled) loadError = errorMessage(e)
+      })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  $effect(() => {
+    const id = highlightId
+    void read
+    if (!id) return
+    void tick().then(() => {
+      scroller?.querySelector(`[data-event="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' })
+    })
+  })
+
+  // Who can be messaged in this project.
+  $effect(() => {
+    const channelId = thread?.channelId
+    if (!channelId) return
+    membersError = null
+    api
+      .members(channelId)
+      .then((m) => (members = sortRecipients(m.filter((x) => x.role !== 'owner'))))
+      .catch(() => (membersError = 'Recipients unavailable. Open Reply to try again.'))
+  })
+
+  onMount(() => {
+    let alive=true
+    const refresh=async()=>{if(document.hidden)return;try{const next=await api.reactions(rootId);if(alive){reactions=next;reactionError=null}}catch(e){if(alive)reactionError=errorMessage(e)}}
+    void refresh(); const timer=setInterval(()=>void refresh(),15000)
+    const visible=()=>{if(document.hidden)undoQuickReply();else void refresh()};document.addEventListener('visibilitychange',visible)
+    void hive.chatConfig().then((c) => (mediaHost = c?.mediaHost ?? null))
+    return()=>{alive=false;clearInterval(timer);undoQuickReply();document.removeEventListener('visibilitychange',visible)}
+  })
+
+  // ---- reading progress: a message is reached once its bottom is in view ----
+  function measure() {
+    if (!scroller) return
+    const top = scroller.getBoundingClientRect().top
+    const bottoms: Record<string, number> = {}
+    for (const el of scroller.querySelectorAll<HTMLElement>('[data-event]')) {
+      bottoms[el.dataset.event!] = el.getBoundingClientRect().bottom - top
+    }
+    progress.reach(visibleBottoms(bottoms, scroller.clientHeight))
+    reachedTick++
+    // Messages seen before the opening scroll would otherwise count as read.
+    const ids = events.map((e) => e.id)
+    const furthest = progress.furthest(ids)
+    if (openedRoot === loadedRoot && read && furthest) saveLastRead(loadedRoot, ids, furthest)
+  }
+
+  // Open at the first unread message; later refreshes keep the reader where it is.
+  $effect(() => {
+    if (!read || loadedRoot !== rootId) return
+    untrack(() => {
+      if (openedRoot === loadedRoot) return
+      openedRoot = loadedRoot
+      // Search hits have their own position.
+      if (highlightId) return
+      const ids = events.map((e) => e.id)
+      const own = new Set(events.filter(isOwner).map((e) => e.id))
+      const target = openPosition(ids, loadLastRead(loadedRoot), own)
+      if (!target) return
+      // A message inside a progress card scrolls via its card.
+      const item = items.find((i) => (i.kind === 'message' ? i.event.id === target : i.card.replies.some((r) => r.id === target)))
+      const selector = item?.kind === 'card' ? `[data-testid="progress-${CSS.escape(latestReply(item.card).id)}"]` : `[data-event="${CSS.escape(target)}"]`
+      void tick().then(() => scroller?.querySelector(selector)?.scrollIntoView({ block: 'start' }))
+    })
+  })
+
+  $effect(() => {
+    void read
+    void tick().then(measure)
+  })
+
+  const events = $derived(read?.events ?? [])
+  // Search results show the plain thread so the hit is never folded into a card.
+  const items = $derived(highlightId ? events.map((event) => ({ kind: 'message' as const, event })) : threadItems(events))
+
+  // Re-measure when the viewport or any message changes size (screenshots load late).
+  $effect(() => {
+    void events.length
+    if (!scroller) return
+    const observer = new ResizeObserver(() => measure())
+    observer.observe(scroller)
+    for (const child of scroller.children) observer.observe(child)
+    return () => observer.disconnect()
+  })
+
+  const newerBelow = $derived.by(() => {
+    void reachedTick
+    if (!thread) return null
+    return newerBelowFor(progress, thread.lastId, events.map((e) => e.id), loadError !== null)
+  })
+  const settle = $derived(settleState(newerBelow))
+  const mentionNames = $derived([
+    'Paul',
+    ...events.map((e) => e.label),
+    ...(hive.payload?.channels ?? []).filter((c) => c.channelType === 'dm').map((c) => c.channelName),
+  ])
+
+  // ---- actions ----
+  async function doSettle() {
+    if (!thread || busy || !settle.canSettle || !hive.canTriage) return
+    busy = true
+    // Keep the thread: once the refresh drops it, `thread` is undefined and Next would leave the project.
+    const current = thread
+    const ok = await hive.settleThread(current, settleItem(current, events))
+    busy = false
+    if (ok) hive.goNextFrom(current)
+  }
+
+  async function doSnooze(preset: string) {
+    showSnooze = false
+    if (!thread || busy) return
+    busy = true
+    const current = thread
+    const ok = await hive.snoozeThread(current, preset)
+    busy = false
+    if (ok) hive.goNextFrom(current)
+  }
+
+  function openTimePicker() {
+    snoozeAt = snoozeTimeSuggestion()
+    pickTime = true
+  }
+
+  async function doSnoozeUntil() {
+    const until = snoozeUntilIso(snoozeAt)
+    if (!until || !thread || busy) return
+    showSnooze = false
+    busy = true
+    const current = thread
+    const ok = await hive.snoozeThreadUntil(current, until)
+    busy = false
+    if (ok) hive.goNextFrom(current)
+  }
+
+  async function doWake() {
+    if (!busy && hive.canTriage) {
+      busy = true
+      await hive.wakeThread(rootId)
+      busy = false
+    }
+  }
+
+  function doNext() {
+    hive.goNextFrom(thread ?? null)
+  }
+
+  async function accept() {
+    if (!thread?.proposal || busy) return
+    busy = true
+    acceptError = null
+    try {
+      const reply = await api.triageAction({ action: 'accept', items: [{ rootId: thread.rootId, proposalId: thread.proposal.id }] })
+      if (!((reply?.refused as string[] | undefined) ?? []).includes(thread.rootId)) hive.offerUndo('Settled', thread.rootId)
+    } catch (e) {
+      acceptError = errorMessage(e)
+    }
+    await hive.refresh()
+    busy = false
+  }
+
+  function reply(recipient?: string) {
+    if (!thread) return
+    hive.modal = {
+      kind: 'composer',
+      channelId: thread.channelId,
+      rootId: thread.rootId,
+      recipient,
+      isDm: thread.channelType === 'dm',
+    }
+  }
+
+  /** The newest approval request per agent; older ones lose their buttons. */
+  const approvalHeads = $derived(latestApprovalIds(items))
+
+  // Approval cards (Paul, 2026-11-17): the tap posts Paul's signed reply tied
+  // to the request event itself; the agent acts only on that reply.
+  async function decideApproval(card: ProgressCardData, decision: ApprovalDecision, note?: string) {
+    if (!thread) return
+    const last = latestReply(card)
+    const action = approvalAction(last.content)
+    if (!action) return
+    const recipient = last.pubkey
+    if (!recipient) throw new Error('Cannot identify the agent to notify.')
+    await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
+    await hive.refresh()
+  }
+
+  function quickOwner(event: ThreadEvent): string | null {
+    const owner = read?.ownerPubkey
+    if (!thread || !owner || !hive.signing.saved || hive.signing.pubkey !== owner ||
+        !event.pubkey || owner === event.pubkey || !offersQuickReply(event.content)) return null
+    return members.some(member => member.pubkey === event.pubkey && member.role === 'bot') ? owner : null
+  }
+
+  function answered(event: ThreadEvent, owner: string): boolean {
+    return !!quickDelivered[event.id] || quickReplyAnswered(event, events, owner)
+  }
+
+  function chooseQuickReply(event: ThreadEvent, reply: QuickReply) {
+    const owner = quickOwner(event)
+    if (thread && owner && !answered(event, owner)) {
+      scheduleQuickReply({ event, reply, owner, channelId: thread.channelId, rootId })
+    }
+  }
+
+  function scheduleQuickReply(selection: QuickSelection) {
+    if (quickPending || quickSending) return
+    quickPending = selection
+    quickTimer = setTimeout(() => {
+      quickPending = null
+      quickTimer = undefined
+      void sendQuickReply(selection)
+    }, 2000)
+  }
+
+  function undoQuickReply() {
+    clearTimeout(quickTimer)
+    quickTimer = undefined
+    quickPending = null
+  }
+
+  async function sendQuickReply(selection: QuickSelection) {
+    const { event, reply, owner, channelId } = selection
+    if (!event.pubkey || rootId !== selection.rootId || thread?.channelId !== channelId) return
+    quickSending = true
+    delete quickFailures[event.id]
+    try {
+      const latest = await api.thread(selection.rootId, event.id)
+      if (latest.ownerPubkey !== owner || !latest.events.some(current =>
+          current.id === event.id && current.pubkey === event.pubkey && offersQuickReply(current.content))) {
+        throw new Error('This question could not be verified.')
+      }
+      if (!quickReplyAnswered(event, latest.events, owner)) {
+        await api.sendMessage(channelId, selection.rootId, quickReplyText(event.label, reply), [event.pubkey], event.id)
+      }
+      quickDelivered[event.id] = true
+      await hive.refresh()
+    } catch (error) {
+      quickFailures[event.id] = { selection, message: errorMessage(error) }
+    } finally {
+      quickSending = false
+    }
+  }
+
+  onMount(() => {
+    hive.threadHandlers = {
+      settle: () => void doSettle(),
+      next: doNext,
+      snooze: () => (showSnooze = !showSnooze),
+      reply: () => reply(),
+      dismiss: () => {
+        if (!showSnooze) return false
+        showSnooze = false
+        return true
+      },
+    }
+    return () => {
+      hive.threadHandlers = null
+      hive.notice = null
+    }
+  })
+</script>
+
+<div class="screen" bind:clientWidth={width}>
+  <div class="row">
+    <button class="btn" onclick={() => hive.back()}>← Back</button>
+    {#if thread}<button class="btn" onclick={()=>hive.modal={kind:'canvas',channelId:thread.channelId}}>Canvas</button>{/if}
+    {#if thread}<h1 class="title">{channelTitle(thread)}</h1>{/if}
+    <span class="keys"><kbd>n</kbd> next · <kbd>e</kbd> settle · <kbd>s</kbd> snooze · <kbd>r</kbd> reply · <kbd>Esc</kbd> back</span>
+    <button class="btn icon" aria-label="Search this thread" data-testid="thread-search" onclick={() => (hive.modal = { kind: 'search', rootId })}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+    </button>
+  </div>
+  {#if quickPending}
+    <div class="row" role="status" data-testid="quick-reply-pending">
+      <span>Sending {quickPending.reply} to {quickPending.event.label}…</span>
+      <button class="btn" onclick={undoQuickReply}>Undo</button>
+    </div>
+  {/if}
+
+  <div class="thread-layout" class:compact>
+    <div class="messages" bind:this={scroller} onscroll={measure} data-testid="messages">
+      {#if loadError}<div class="error" role="alert">{loadError}</div>{/if}
+      {#if !read && !loadError}<div class="muted">Loading…</div>{/if}
+      {#if read?.anchored}<div class="muted small">Showing messages around this result.</div>
+      {:else if read?.truncated}<div class="muted small">Showing the newest messages only.</div>{/if}
+      {#if reactionError}<p class="muted small">Reactions unavailable: {reactionError}</p>{/if}
+      {#if reactions.truncated}<p class="muted small">Showing a limited set of reactions.</p>{/if}
+      {#snippet row(event: ThreadEvent)}
+        {@const owner = quickOwner(event)}
+        <!-- No right-click menu: the browser's own menu keeps Copy (Paul, 27 Nov). -->
+        <div class="relative" role="group" aria-label={owner ? `Question from ${event.label}` : undefined}>
+          <Message {event} {rootId} {mentionNames} {mediaHost} now={hive.now} highlight={event.id === highlightId} />
+          {#if owner}
+            {#if answered(event, owner)}
+              <span class="muted small" data-testid="quick-reply-answered-{event.id}">Answered</span>
+            {:else if quickFailures[event.id]}
+              <div class="buttons">
+                <span class="error" role="alert">{quickFailures[event.id].message}</span>
+                <button class="btn" disabled={!!quickPending || quickSending}
+                  onclick={() => scheduleQuickReply(quickFailures[event.id].selection)}>Retry {quickFailures[event.id].selection.reply}</button>
+                <button class="btn" disabled={!!quickPending || quickSending} onclick={() => delete quickFailures[event.id]}>Choose again</button>
+              </div>
+            {:else}
+              <div class="buttons" data-testid="quick-replies-{event.id}">
+                {#each quickReplies as reply}
+                  <button class="btn" aria-label={`${reply} to ${event.label}`} disabled={!!quickPending || quickSending}
+                    onclick={() => chooseQuickReply(event, reply)}>{reply}</button>
+                {/each}
+              </div>
+            {/if}
+          {/if}
+        </div>
+        <Reactions {event} snapshot={reactions} />
+      {/snippet}
+      {#each items as item (itemKey(item))}
+        {#if item.kind === 'message'}{@render row(item.event)}{:else}<ProgressCard card={item.card} {row} events={events} ownerPubkey={read?.ownerPubkey} canApprove={hive.canTriage && !!read?.ownerPubkey} latestRequestId={approvalHeads.get(item.card.agent) ?? null} ondecide={(decision, note) => decideApproval(item.card, decision, note)} />{/if}
+      {/each}
+    </div>
+
+    {#if thread}
+      <div class="actions">
+        <h2 class="subject" data-testid="thread-subject">{thread.title ?? thread.rootSnippet}</h2>
+        <div class="muted small">{threadStatusLine(thread)}</div>
+
+        {#if thread.proposal && !thread.proposal.stale}
+          <div class="small muted">Fizz suggests {thread.proposal.verdict}: {thread.proposal.reason}</div>
+          {#if thread.proposal.verdict === 'settle' && thread.proposal.blocked}
+            <div class="small muted">Not offered: an agent is still waiting on your answer.</div>
+          {:else if thread.proposal.verdict === 'settle' && thread.status !== 'settled'}
+            <div>
+              <button class="btn" disabled={busy || !settle.canSettle} onclick={accept}>Accept suggested settlement</button>
+              {#if acceptError}<div class="small error">{acceptError}</div>{/if}
+            </div>
+          {/if}
+        {/if}
+
+        {#if !hive.canTriage}
+          <div class="small muted">
+            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+          </div>
+        {:else}
+          <div class="buttons relative">
+            {#if thread.status !== 'settled'}
+              <button class="btn primary" data-testid="settle" disabled={!settle.canSettle || busy} onclick={doSettle}>
+                Settle
+                {#if settle.hint}<span class="hint">{settle.hint}</span>{/if}
+              </button>
+            {/if}
+            {#if canWake(thread.status)}
+              <button class="btn" data-testid="wake" onclick={doWake} disabled={busy}>Wake</button>
+            {:else}
+              <button class="btn" onclick={() => (showSnooze = !showSnooze)} aria-haspopup="menu" aria-expanded={showSnooze}>Snooze…</button>
+            {/if}
+            <button class="btn" data-testid="next" onclick={doNext}>Next</button>
+            {#if showSnooze}
+              <div class="menu" role="menu" style="top:100%;left:0">
+                {#each SNOOZE_PRESETS as preset}
+                  <button role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
+                {/each}
+                {#if pickTime}
+                  <div class="row" style="gap:6px;padding:6px">
+                    <!-- svelte-ignore a11y_autofocus -->
+                    <input type="datetime-local" bind:value={snoozeAt} min={localInputValue(new Date())} aria-label="Snooze until" data-testid="snooze-time-picker" autofocus />
+                    <button class="btn primary" onclick={doSnoozeUntil} disabled={busy || !snoozeUntilIso(snoozeAt)} data-testid="snooze-time-confirm">Snooze</button>
+                  </div>
+                {:else}
+                  <button role="menuitem" onclick={openTimePicker}>Set time…</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if !hive.canTriage}
+          <div class="buttons"><button class="btn" onclick={doNext}>Next</button></div>
+        {/if}
+
+        <div class="card">
+          <div class="row">
+            <b>Reply</b>
+            <span class="spacer"></span>
+            <button class="btn" data-testid="reply" onclick={() => reply()}>Reply</button>
+          </div>
+          <div class="tiles">
+            {#each members as m (m.pubkey)}
+              <AgentTile pubkey={m.pubkey} title={m.title} testId="recipient-{m.pubkey}"
+                working={hive.working({ rootId, pubkey: m.pubkey })} onclick={() => reply(m.pubkey)} />
+            {/each}
+          </div>
+          {#if membersError}<div class="small muted">{membersError}</div>{/if}
+        </div>
+
+        {#if hive.notice}<div class="small muted" role="status">{hive.notice}</div>{/if}
+      </div>
+    {:else if read}
+      <div class="actions">
+        <div class="muted small">This thread is no longer in the hive (settled).</div>
+        {#if !hive.canTriage}
+          <div class="small muted">
+            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+          </div>
+        {:else}
+          <div class="buttons">
+            <button class="btn" data-testid="wake" onclick={doWake} disabled={busy}>Wake</button>
+          </div>
+        {/if}
+        {#if hive.notice}<div class="small muted" role="status">{hive.notice}</div>{/if}
+      </div>
+    {/if}
+  </div>
+</div>

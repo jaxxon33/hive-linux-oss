@@ -1,0 +1,417 @@
+import { isWorking, type WorkingActivity } from './working'
+import { api, errorMessage, type DeviceStatus, type SigningStatus } from './api'
+import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
+import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
+import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
+import { gx10Known } from './usage'
+
+/** How long the Undo toast shows. */
+export const UNDO_MS = 5000
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'channel'; channelId: string }
+  | { name: 'thread'; rootId: string }
+  | { name: 'filtered'; filter: HiveFilter }
+  | { name: 'quiet' }
+  | { name: 'settings' }
+  | { name: 'desktop' }
+  | { name: 'jobs' }
+
+export type Modal =
+  | { kind: 'newThread' }
+  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean }
+  | { kind: 'newProject'; hostedAgents?: { pubkey: string; name: string }[] }
+  | { kind: 'newDM' }
+  | { kind: 'canvas'; channelId: string }
+  | { kind: 'members'; channelId: string }
+  | { kind: 'restartAgents' }
+  | { kind: 'quota'; providerId: string }
+  | { kind: 'search'; rootId: string | null }
+  | null
+
+/** What the open thread view lets the keyboard do. */
+export interface ThreadHandlers {
+  settle(): void
+  next(): void
+  snooze(): void
+  reply(): void
+  /** Close an open menu (Snooze); true if one was open. */
+  dismiss(): boolean
+}
+
+class Hive {
+  server = $state<string | null>(null)
+  payload = $state<TriagePayload | null>(null)
+  error = $state<string | null>(null)
+  workingActivity = $state<WorkingActivity | null>(null)
+  private activityGeneration = 0
+  working(match: { channelId?: string; rootId?: string; pubkey?: string }) {
+    return isWorking(this.workingActivity, this.now, match)
+  }
+  async followChanges(generation: number) {
+    let cursor = '', dataCursor = ''
+    while (generation === this.activityGeneration && this.server) {
+      if (document.hidden) {
+        this.workingActivity = null
+        cursor = ''; dataCursor = ''
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        continue
+      }
+      try {
+        const change = await api.changes(cursor)
+        if (generation !== this.activityGeneration) return
+        if (document.hidden) { cursor = ''; dataCursor = ''; this.workingActivity = null; continue }
+        this.workingActivity = change.working
+        cursor = change.cursor
+        if (change.dataCursor !== dataCursor) {
+          dataCursor = change.dataCursor
+          await this.refresh()
+        }
+      } catch {
+        if (generation !== this.activityGeneration) return
+        this.workingActivity = null
+        await new Promise(resolve => setTimeout(resolve, 5000))
+      }
+    }
+  }
+
+  usage = $state<UsagePayload | null>(null)
+  gx10 = $state<Gx10Activity | null>(null)
+  /** This server has ever sent a GPU sample; otherwise the GPU row is hidden. */
+  hasGx10 = $state(false)
+  backend = $state<{ version: string; commit: string } | null>(null)
+  app = $state<{ version: string; commit: string } | null>(null)
+  device = $state<DeviceStatus | null>(null)
+  /** Last desktop status this app may see. Null hides the home tile. */
+  desktop = $state<DesktopStatus | null>(null)
+  desktopError = $state<string | null>(null)
+  desktopFence = $state(0)
+  desktopControl = $state(false)
+  private desktopRead = 0
+  private desktopControlTicket = 0
+
+  beginDesktopControl() {
+    this.desktopControl = true
+    this.desktopRead++
+    this.desktopFence++
+    return ++this.desktopControlTicket
+  }
+
+  endDesktopControl(ticket: number) {
+    if (ticket === this.desktopControlTicket) this.desktopControl = false
+  }
+  signing = $state<SigningStatus>({ saved: false, pubkey: null })
+  notice = $state<string | null>(null)
+  path = $state<Route[]>([])
+  modal = $state<Modal>(null)
+  /** A dialog is mid-send: Esc must not dismiss it. */
+  modalBusy = $state(false)
+  /** Ticks every few seconds so relative times and GX10 freshness stay current. */
+  now = $state(Date.now())
+  threadHandlers: ThreadHandlers | null = null
+  /** Set when a search hit should open, including one older than the newest page. */
+  focusRequest = $state<{ rootId: string; eventId: string } | null>(null)
+
+  private pollTimer: ReturnType<typeof setInterval> | undefined
+  private telemetryTimer: ReturnType<typeof setInterval> | undefined
+  private clock: ReturnType<typeof setInterval> | undefined
+  private config: { value: ChatConfig; at: number } | null = null
+
+  get route(): Route {
+    return this.path.length ? this.path[this.path.length - 1] : { name: 'home' }
+  }
+
+  get channels() {
+    return sortChannels(this.payload?.channels ?? [])
+  }
+
+  get hasServer() {
+    return !!this.server
+  }
+
+  /** Triage writes need the owner key or a triage-scope device. */
+  get canTriage() {
+    return this.signing.saved || this.device?.scope === 'triage'
+  }
+
+  channelById(id: string) {
+    return this.payload?.channels.find((c) => c.channelId === id)
+  }
+
+  threadById(rootId: string): TriageThread | undefined {
+    return this.payload?.threads.find((t) => t.rootId === rootId)
+  }
+
+  threadsIn(channelId: string) {
+    return threadsIn(this.payload, channelId, this.now)
+  }
+
+  stats(channelId: string) {
+    return channelStats(this.payload, channelId, this.now)
+  }
+
+  isFresh(t: TriageThread) {
+    return isFresh(t, this.now)
+  }
+
+  next(after: { rootId: string; channelId: string } | null) {
+    return nextThread(this.payload, after)
+  }
+
+  titleOf(channelId: string) {
+    const c = this.channelById(channelId)
+    return c ? channelTitle(c) : '#project'
+  }
+
+  // ---- navigation ----
+  go(route: Route) {
+    this.path = [...this.path, route]
+  }
+  back() {
+    this.path = this.path.slice(0, -1)
+  }
+  goHome() {
+    this.path = []
+  }
+  /** Replace the stack with a thread (Next/Settle walk the list, like Apple). */
+  openThread(t: { rootId: string }) {
+    if (this.focusRequest?.rootId !== t.rootId) this.focusRequest = null
+    this.path = [{ name: 'thread', rootId: t.rootId }]
+  }
+  openSearchHit(hit: { rootId: string; eventId: string }) {
+    this.modal = null
+    this.focusRequest = { rootId: hit.rootId, eventId: hit.eventId }
+    if (!(this.route.name === 'thread' && this.route.rootId === hit.rootId)) {
+      this.openThread({ rootId: hit.rootId })
+    }
+  }
+  goNextFrom(t: TriageThread | null) {
+    const n = this.next(t)
+    if (n) this.openThread(n)
+    else this.goHome()
+  }
+
+  // ---- loading ----
+  async init() {
+    this.app = await api.appInfo().catch(() => null)
+    this.server = await api.getServer().catch(() => '')
+    this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
+    this.clock = setInterval(() => (this.now = Date.now()), 5000)
+    if (this.server) this.start()
+  }
+
+  start() {
+    this.stop()
+    void this.refresh()
+    void this.refreshTelemetry()
+    void this.followChanges(this.activityGeneration)
+    this.pollTimer = setInterval(() => void this.refresh(), 60_000)
+    this.telemetryTimer = setInterval(() => void this.refreshTelemetry(), 10_000)
+  }
+
+  stop() {
+    this.desktopRead++
+    this.desktopFence++
+    this.activityGeneration++
+    this.workingActivity = null
+    clearInterval(this.pollTimer)
+    clearInterval(this.telemetryTimer)
+  }
+
+  connectionEpoch = $state(0)
+  switching = $state(false)
+  connectionError = $state<string | null>(null)
+  connectionNotice = $state<string | null>(null)
+  async setServer(url: string) {
+    if (this.switching) return
+    this.switching = true
+    this.connectionError = null
+    this.connectionNotice = null
+    this.stop()
+    this.connectionEpoch++
+    this.path = []
+    this.modal = null
+    this.signing = { saved: false, pubkey: null }
+    this.undoOffer = null
+    this.notice = null
+    this.focusRequest = null
+    this.desktopControlTicket++
+    this.desktopControl = false
+    this.desktopRead++
+    this.desktopFence++
+    this.desktop = null
+    this.desktopError = null
+    this.payload = null
+    this.usage = null
+    this.gx10 = null
+    this.hasGx10 = false
+    this.backend = null
+    this.device = null
+    this.config = null
+    this.error = null
+    try {
+      this.server = await api.setServer(url)
+      // Settings remounts for the new connection; carry its result with it.
+      this.connectionNotice = this.server ? 'Saved.' : 'Server address cleared.'
+      this.path = [{ name: 'settings' }]
+    } catch (e) {
+      this.connectionError = errorMessage(e)
+      this.path = [{ name: 'settings' }]
+      throw e
+    } finally {
+      this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
+      this.switching = false
+      if (this.server) this.start()
+      else this.stop()
+    }
+  }
+
+  async refreshTelemetry() {
+    // Telemetry failures must not stop projects or threads from loading.
+    const epoch = this.connectionEpoch
+    const [usage, gx10, backend] = await Promise.all([
+      api.usage().catch(() => null),
+      api.gx10().catch(() => null),
+      api.version().catch(() => null),
+    ])
+    if (epoch !== this.connectionEpoch || this.switching) return
+    this.usage = usage
+    this.gx10 = gx10
+    this.hasGx10 = gx10Known(localStorage, this.server, gx10)
+    if (backend) this.backend = backend
+  }
+
+  async refreshAfterSend(rootId: string, eventId: string) {
+    const server = this.server
+    for (let attempt = 0; attempt < 6 && this.server === server; attempt++) {
+      await this.refresh()
+      const thread = this.payload?.threads.find(t => t.rootId === rootId)
+      if (thread && (thread.lastId === eventId || rootId === eventId)) return
+      if (attempt < 5) await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  }
+
+  async refresh() {
+    if (!this.server || this.switching) return
+    const epoch = this.connectionEpoch
+    try {
+      const device = await api.deviceStatus().catch(() => null)
+      const payload = await api.triage()
+      if (epoch !== this.connectionEpoch || this.switching) return
+      this.device = device
+      this.payload = payload
+      this.error = null
+    } catch (e) {
+      if (epoch !== this.connectionEpoch || this.switching) return
+      this.error = errorMessage(e)
+    }
+    await this.refreshDesktop()
+  }
+
+  async refreshDesktop(): Promise<boolean> {
+    if (!this.server) {
+      this.desktop = null
+      return false
+    }
+    if (this.desktopControl) return false
+    const ticket = ++this.desktopRead
+    const server = this.server
+    try {
+      const reply = await api.desktopStatus()
+      if (ticket !== this.desktopRead || server !== this.server || this.desktopControl) return false
+      const next = nextStatus(this.desktop, reply)
+      if (desktopIdentity(next) !== desktopIdentity(this.desktop)) this.desktopFence++
+      this.desktop = next
+      if (reply.status !== 200) {
+        this.desktopError = reply.status === 401 || reply.status === 403
+          ? 'Desktop access is not granted on this device.'
+          : 'Desktop status unavailable. Last state may be out of date. Stop still works.'
+        return false
+      }
+      this.desktopError = null
+      return true
+    } catch {
+      if (ticket !== this.desktopRead || server !== this.server || this.desktopControl) return false
+      this.desktopError = 'Desktop status unavailable. Last state may be out of date. Stop still works.'
+      return false
+    }
+  }
+
+  async refreshSigning() {
+    this.signing = await api.signingStatus().catch(() => this.signing)
+  }
+
+  async chatConfig(): Promise<ChatConfig | null> {
+    if (this.config && Date.now() - this.config.at < 5 * 60_000) return this.config.value
+    try {
+      const epoch = this.connectionEpoch
+      const value = await api.chatConfig()
+      if (epoch !== this.connectionEpoch || this.switching) return null
+      this.config = { value, at: Date.now() }
+      return value
+    } catch {
+      return null
+    }
+  }
+
+  /** The latest settle or snooze, undoable while its toast shows (T3 Code's
+   *  pattern, agreed 2026-10-30). The server allows a minute of slack. */
+  undoOffer = $state<{ id: number; label: string; rootId: string } | null>(null)
+  private undoSeq = 0
+
+  offerUndo(label: string, rootId: string) {
+    const offer = { id: ++this.undoSeq, label, rootId }
+    this.undoOffer = offer
+    setTimeout(() => {
+      if (this.undoOffer?.id === offer.id) this.undoOffer = null
+    }, UNDO_MS)
+  }
+
+  async undo() {
+    const offer = this.undoOffer
+    if (!offer) return
+    this.undoOffer = null
+    try {
+      const reply = await api.triageAction({ action: 'undo', rootIds: [offer.rootId] })
+      const refused = (reply?.refused as string[] | undefined) ?? []
+      this.notice = refused.includes(offer.rootId) ? 'Too late to undo: the thread changed.' : 'Undone'
+    } catch (e) {
+      this.notice = errorMessage(e)
+    }
+    await this.refresh()
+  }
+
+  /** Run a triage action, then reload. Failures show as a notice. With
+   *  `undoRoot`, an Undo toast follows a success. */
+  async perform(label: string, work: () => Promise<unknown>, undoRoot?: string): Promise<boolean> {
+    try {
+      await work()
+      this.notice = label
+      if (undoRoot) this.offerUndo(label, undoRoot)
+      await this.refresh()
+      return true
+    } catch (e) {
+      this.notice = errorMessage(e)
+      await this.refresh()
+      return false
+    }
+  }
+
+  settleThread(thread: TriageThread, item: { rootId: string; upTo: string; upToAt: string }) {
+    return this.perform('Settled', () => api.triageAction({ action: 'settle', items: [item] }), thread.rootId)
+  }
+  snoozeThread(thread: TriageThread, preset: string) {
+    return this.perform('Snoozed', () => api.triageAction({ action: 'snooze', rootIds: [thread.rootId], preset }), thread.rootId)
+  }
+  snoozeThreadUntil(thread: TriageThread, until: string) {
+    return this.perform('Snoozed', () => api.triageAction({ action: 'snooze', rootIds: [thread.rootId], until }), thread.rootId)
+  }
+  wakeThread(target: string | { rootId: string }) {
+    const id = typeof target === 'string' ? target : target.rootId
+    return this.perform('Woken', () => api.triageAction({ action: 'wake', rootIds: [id] }))
+  }
+}
+
+export const hive = new Hive()
+export type { ThreadEvent }

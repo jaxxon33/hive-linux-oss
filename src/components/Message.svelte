@@ -1,0 +1,63 @@
+<script lang="ts">
+  import { openUrl } from '@tauri-apps/plugin-opener'
+  import { agentHue } from '../lib/agent-colour'
+  import { relative } from '../lib/dates'
+  import { blocks, extractImages, inlineSegments, isOwnerName, stripImageRefs, withMentions } from '../lib/text'
+  import type { ThreadEvent } from '../lib/types'
+  import Shot from './Shot.svelte'
+
+  let {
+    event,
+    rootId,
+    mentionNames,
+    mediaHost,
+    now,
+    highlight = false,
+  }: { event: ThreadEvent; rootId: string; mentionNames: string[]; mediaHost: string | null; now: number; highlight?: boolean } = $props()
+
+  const shots = $derived(mediaHost === null ? [] : extractImages(event.content, event.images, mediaHost))
+  // Agents get buzz-ui's identity colour (chat-display.ts agentMessageTone); Paul's posts stay neutral.
+  const owner = $derived(isOwnerName(event.label) || /^paul \(/i.test(event.label))
+  const hue = $derived(!owner && event.pubkey ? agentHue(event.pubkey) : null)
+  const parts = $derived(blocks(stripImageRefs(event.content, shots).trim()))
+  const inline = (text: string) => withMentions(inlineSegments(text), mentionNames)
+
+  function open(e: MouseEvent, href: string) {
+    e.preventDefault()
+    if (/^https?:\/\//i.test(href)) void openUrl(href)
+  }
+</script>
+
+<article class="message" class:owner-mention={event.mentionsOwner} class:agent={hue !== null} class:hit={highlight} data-event={event.id}
+  style={hue === null ? undefined : `--agent-fill:hsl(${hue} 70% 45% / 0.14);--agent-border:hsl(${hue} 75% var(--agent-border-l) / 0.5);--agent-bright:hsl(${hue} 75% var(--agent-bright-l))`}>
+  <header>
+    <span class="author" class:me={isOwnerName(event.label)}>{event.label}</span>
+    <span class="muted small">{relative(event.createdAt, now)}</span>
+  </header>
+  {#snippet rich(text: string)}{#each inline(text) as s}{#if s.type === 'text'}{s.text}{:else if s.type === 'bold'}<strong>{s.text}</strong>{:else if s.type === 'italic'}<em>{s.text}</em>{:else if s.type === 'code'}<code>{s.text}</code>{:else if s.type === 'link'}<a href={s.href} onclick={(e) => open(e, s.href)}>{s.text}</a>{:else}<span class="mention" class:me={isOwnerName(s.name)}>{s.text}</span>{/if}{/each}{/snippet}
+  <div class="body">
+    {#each parts as b}
+      {#if b.type === 'para'}
+        <p>{@render rich(b.text)}</p>
+      {:else if b.type === 'list'}
+        {#if b.ordered}
+          <ol start={b.start}>{#each b.items as item}<li>{@render rich(item)}</li>{/each}</ol>
+        {:else}
+          <ul>{#each b.items as item}<li>{@render rich(item)}</li>{/each}</ul>
+        {/if}
+      {:else}
+        <div class="table-wrap">
+          <table>
+            <thead><tr>{#each b.header as cell, k}<th style:text-align={b.align[k]}>{@render rich(cell)}</th>{/each}</tr></thead>
+            <tbody>{#each b.rows as row}<tr>{#each row as cell, k}<td style:text-align={b.align[k]}>{@render rich(cell)}</td>{/each}</tr>{/each}</tbody>
+          </table>
+        </div>
+      {/if}
+    {/each}
+  </div>
+  {#if shots.length}
+    <div class="shots">
+      {#each shots as url (url)}<Shot {rootId} {url} />{/each}
+    </div>
+  {/if}
+</article>

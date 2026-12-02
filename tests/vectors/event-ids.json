@@ -1,0 +1,47 @@
+{
+  "nsec": "nsec1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqps52s3re",
+  "pubkey": "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+  "created_at": 1790000000,
+  "tags": [
+    [
+      "h",
+      "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    [
+      "p",
+      "abababababababababababababababababababababababababababababababab"
+    ],
+    [
+      "e",
+      "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "",
+      "reply"
+    ]
+  ],
+  "events": {
+    "plain": {
+      "content": "hello hive",
+      "id": "c95ab6a6aa5150afdd0a57a06a7cdc73ee7ce0f9c0198456f069a1ff75989ca9"
+    },
+    "control": {
+      "content": "a\u0000b\u0001c\bd\te\nf\u000bg\fh\ri\u001fjk",
+      "id": "1e934c5be58fe91bb5ef1fab88ef0899c601462ad314af5e8c4908ec28982879"
+    },
+    "line_separators": {
+      "content": "x y z",
+      "id": "469f981f6465d4da0988dd46cccd760f3b327e41d941357f359aa418701144c6"
+    },
+    "emoji": {
+      "content": "bees 🐝 and 👨‍👩‍👧 done ✅",
+      "id": "c8528eecc8002d26dde56fe7575641f9a9bf85da5c88109ceceb95def2640af7"
+    },
+    "quotes": {
+      "content": "say \"hi\" \\ back/slash </script>",
+      "id": "67f276004ace62e153992d176908eef9c46bcf585a4de5190415ee084bb7ca1b"
+    },
+    "empty": {
+      "content": "",
+      "id": "f8df82a2cfaac8fc806cced09ba37389064934cad273c26daac9296b5f41452a"
+    }
+  }
+}

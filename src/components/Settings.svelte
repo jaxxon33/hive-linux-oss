@@ -1,0 +1,343 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte'
+  import HostedAgents from './HostedAgents.svelte'
+  import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
+  import { hive } from '../lib/store.svelte'
+  import { bindConnection } from '../lib/connection'
+  const openedConnection = hive.connectionEpoch
+  const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
+  import { APPEARANCES, theme } from '../lib/theme.svelte'
+
+  // ---- server ----
+  let serverInput = $state(hive.server ?? '')
+  let serverMsg = $state<string | null>(hive.connectionError ?? hive.connectionNotice)
+  let serverErr = $state(!!hive.connectionError)
+
+  async function saveServer() {
+    serverMsg = null
+    serverErr = false
+    try {
+      await hive.setServer(serverInput)
+      serverInput = hive.server ?? ''
+      serverMsg = hive.server ? 'Saved.' : 'Server address cleared.'
+    } catch (e) {
+      serverMsg = errorMessage(e)
+      serverErr = true
+    }
+  }
+
+  let trust = $state<ServerReview | null>(null)
+  let recoverySaved = $state(false)
+  async function reviewServer() {
+    trust = null; recoverySaved = false
+    try { trust = await serverApi.serverReview(serverInput) }
+    catch (e) { serverMsg = errorMessage(e); serverErr = true }
+  }
+  async function trustServer() {
+    if (!trust || !recoverySaved) return
+    const reviewed = trust; trust = null
+    try {
+      await serverApi.trustReplacement(reviewed.server, reviewed.current)
+      for (const key of Object.keys(localStorage)) if (key.startsWith(`hive.hosted.create|${reviewed.server}|`)) localStorage.removeItem(key)
+      await hive.setServer(reviewed.server)
+    } catch (e) { serverMsg = errorMessage(e); serverErr = true }
+  }
+
+  // ---- this device's pairing ----
+  let pairing = $state<PairingStart | null>(null)
+  let pairingError = $state<string | null>(null)
+  let pollTimer: ReturnType<typeof setInterval> | undefined
+
+  const pairedText = $derived(
+    hive.signing.saved && !hive.device?.paired
+      ? 'Settle and Snooze are signed by your owner key; pairing is not needed.'
+      : hive.device?.paired
+      ? hive.device.scope === 'triage'
+        ? `Paired as ${hive.device.label ?? 'this device'}: view + settle/snooze.`
+        : `Paired as ${hive.device.label ?? 'this device'}: view only.`
+      : 'Buzz access: read-only. Connect to Buzz to enable settle and snooze, or save your signing identity below.',
+  )
+
+  async function beginPairing() {
+    pairingError = null
+    clearInterval(pollTimer)
+    try {
+      const start = await api.pairingStart(hostLabel())
+      pairing = start
+      pollTimer = setInterval(async () => {
+        try {
+          const poll = await api.pairingPoll(start.deviceCode)
+          if (poll.status === 'approved') {
+            clearInterval(pollTimer)
+            pairing = null
+            await hive.refresh()
+          } else if (poll.status === 'expired') {
+            clearInterval(pollTimer)
+            pairing = null
+            pairingError = 'The code expired. Try again.'
+          }
+        } catch (e) {
+          clearInterval(pollTimer)
+          pairing = null
+          pairingError = errorMessage(e)
+        }
+      }, 3000)
+    } catch (e) {
+      pairingError = errorMessage(e)
+    }
+  }
+
+  async function disconnect() {
+    await api.unpairLocal().catch((e) => (pairingError = errorMessage(e)))
+    await hive.refresh()
+  }
+
+  const hostLabel = () => 'Hive 2 desktop (Linux)'
+  onDestroy(() => clearInterval(pollTimer))
+
+  const formatted = (code: string) => (code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code)
+
+  // ---- signing identity ----
+  let nsec = $state('')
+  let signingMsg = $state<string | null>(null)
+  let signingErr = $state(false)
+  let signingBusy = $state(false)
+  let confirmRemoval = $state(false)
+
+  async function saveKey() {
+    // The key is typed once, handed to Rust, and cleared from the field at once.
+    const input = nsec
+    nsec = ''
+    signingBusy = true
+    signingMsg = null
+    signingErr = false
+    try {
+      hive.signing = await api.signingSave(input)
+      signingMsg = 'Signing identity saved in the Secret Service.'
+    } catch (e) {
+      signingMsg = errorMessage(e)
+      signingErr = true
+    }
+    signingBusy = false
+  }
+
+  async function removeKey() {
+    confirmRemoval = false
+    signingBusy = true
+    signingMsg = null
+    signingErr = false
+    try {
+      hive.signing = await api.signingRemove()
+      signingMsg = 'Signing identity removed from this device.'
+    } catch (e) {
+      signingMsg = errorMessage(e)
+      signingErr = true
+    }
+    signingBusy = false
+  }
+
+  // ---- owner device management ----
+  let code = $state('')
+  let scope = $state('triage')
+  let pending = $state<Pending | null>(null)
+  let checkedCode = $state('')
+  let devices = $state<PairedDevice[]>([])
+  let desktopView = $state(false)
+  let desktopStop = $state(false)
+  let devBusy = $state(false)
+  let devMsg = $state<string | null>(null)
+  let devErr = $state(false)
+  let revoking = $state<PairedDevice | null>(null)
+
+  async function op(work: () => Promise<void>) {
+    if (devBusy) return
+    devBusy = true
+    devMsg = null
+    devErr = false
+    try {
+      await work()
+    } catch (e) {
+      devMsg = errorMessage(e)
+      devErr = true
+    }
+    devBusy = false
+  }
+
+  const checkCode = () =>
+    op(async () => {
+      const normalized = code.toUpperCase().replace(/-/g, '').trim()
+      pending = (await api.devicesPreview(normalized)).pending
+      checkedCode = normalized
+    })
+  const approve = () =>
+    op(async () => {
+      const receipt = await api.devicesApprove(checkedCode, scope, desktopView, scope === 'triage' && desktopStop)
+      devMsg = `Approved ${receipt.label}.`
+      pending = null
+      code = ''
+      desktopView = false
+      desktopStop = false
+      await hive.refresh()
+    })
+  const saveDesktop = (device: PairedDevice) =>
+    op(async () => {
+      await api.devicesSetDesktop(device.id, !!device.desktopView, device.scope === 'triage' && !!device.desktopStop)
+      devMsg = `Desktop access saved for ${device.label}.`
+    })
+  const listDevices = () =>
+    op(async () => {
+      devices = (await api.devicesList()).devices
+    })
+  const revoke = (device: PairedDevice) =>
+    op(async () => {
+      const receipt = await api.devicesRevoke(device.id)
+      devices = devices.filter((d) => d.id !== device.id)
+      devMsg = receipt.revoked ? 'Device access revoked.' : 'This device was already revoked.'
+      revoking = null
+      await hive.refresh()
+    })
+</script>
+
+<div class="screen">
+  <div class="row">
+    <button class="btn" onclick={() => hive.back()} disabled={!hive.hasServer}>← Back</button>
+    <h1 class="title">Settings</h1>
+    <button class="btn" onclick={() => hive.modal = {kind:'restartAgents'}}>Restart an agent…</button>
+  </div>
+  <div class="scroll">
+    <div class="settings">
+      <section>
+        <h2>Server</h2>
+        <label class="field">Hive backend address
+          <input type="url" bind:value={serverInput} placeholder="https://hive.example.com" data-testid="server-url"
+            onkeydown={(e) => e.key === 'Enter' && saveServer()} />
+        </label>
+        <div class="small muted">Use the backend's configured public origin, including its exact scheme and port.</div>
+        <div class="row">
+          <button class="btn primary" onclick={saveServer} disabled={hive.switching} data-testid="save-server">{hive.switching ? 'Switching…' : 'Save address'}</button>
+          {#if serverMsg}<span class:error={serverErr} class:ok={!serverErr}>{serverMsg}</span>{/if}
+        </div>
+        <button class="btn" disabled={hive.switching || !serverInput} onclick={reviewServer}>Review changed server identity…</button>
+        {#if trust}
+          <div class="card" role="alertdialog" aria-label="Trust replacement server">
+            <p>{trust.server}</p>
+            <p class="small">Previous installation: {trust.previous?.installPubkey ?? 'Not pinned'}<br />Previous owner: {trust.previous?.owner ?? 'Unclaimed'}</p>
+            <p class="small">New installation: {trust.current.installPubkey ?? 'Private configuration'}<br />New owner: {trust.current.owner ?? 'Unclaimed'}</p>
+            <p>Compare these keys with your server administrator. Trusting clears this address's signing key, device access, drafts and pending work on this device. Server data and other addresses stay intact.</p>
+            <label><input type="checkbox" bind:checked={recoverySaved} /> I have a separate recovery key and want to clear this device's saved access</label>
+            <button class="btn danger" disabled={!recoverySaved} onclick={trustServer}>Trust this server and clear saved access</button><button class="btn" onclick={() => trust = null}>Cancel</button>
+          </div>
+        {/if}
+        <div class="small muted">
+          {`Build ${hive.app?.commit ?? '—'} (v${hive.app?.version ?? '—'})`}{hive.backend ? ` · API ${hive.backend.version} (${hive.backend.commit})` : ''}
+        </div>
+      </section>
+
+      <section>
+        <h2>Appearance</h2>
+        <div class="row" role="group" aria-label="Appearance">
+          {#each APPEARANCES as option (option.value)}
+            <button class="tile" aria-pressed={theme.appearance === option.value}
+              data-testid={`appearance-${option.value}`} onclick={() => (theme.appearance = option.value)}>{option.title}</button>
+          {/each}
+        </div>
+        <div class="small muted">Light is easier to read outdoors.</div>
+      </section>
+
+      {#if hive.hasServer}
+        <HostedAgents />
+        <section>
+          <h2>Signing identity</h2>
+          <div class="small muted">
+            Your nsec is kept in the Linux Secret Service (gnome-keyring or KeePassXC), never in a file. Signing happens in
+            the app's Rust process; this page only hands the key over once. To avoid typing it here, run
+            <code>hive-linux import-key</code> in a terminal instead. Keep a separate recovery copy.
+          </div>
+          {#if hive.signing.saved}
+            <div class="ok" data-testid="signing-status">Saved for {hive.signing.pubkey?.slice(0, 12)}…</div>
+          {:else}
+            <div class="muted" data-testid="signing-status">No signing identity saved.</div>
+          {/if}
+          <input type="password" bind:value={nsec} placeholder="nsec private key" autocomplete="off" spellcheck="false"
+            aria-label="Signing private key" data-testid="nsec" disabled={signingBusy} />
+          <div class="row">
+            <button class="btn primary" disabled={!nsec || signingBusy} onclick={saveKey} data-testid="save-key">Save signing identity</button>
+            <button class="btn danger" disabled={!hive.signing.saved || signingBusy} onclick={() => (confirmRemoval = true)}>Remove signing identity</button>
+          </div>
+          {#if confirmRemoval}
+            <div class="card" role="alertdialog">
+              <div>Remove this device's signing key?</div>
+              <div class="row">
+                <button class="btn danger" onclick={removeKey}>Remove signing identity</button>
+                <button class="btn" onclick={() => (confirmRemoval = false)}>Cancel</button>
+              </div>
+            </div>
+          {/if}
+          {#if signingMsg}<div class:error={signingErr} role="status" data-testid="signing-msg">{signingMsg}</div>{/if}
+        </section>
+
+        <section>
+          <h2>This device</h2>
+          <div class="muted">{pairedText}</div>
+          {#if hive.device?.paired}
+            <div class="row"><button class="btn" onclick={disconnect}>Disconnect from Buzz on this device</button></div>
+          {:else if !pairing}
+            <div class="row"><button class="btn" onclick={beginPairing}>Connect to Buzz</button></div>
+          {/if}
+          {#if pairing}
+            <div class="card">
+              <div class="muted">Enter this code under Paired devices on an approved device to grant access.</div>
+              <div class="pair-code">{formatted(pairing.userCode)}</div>
+              <div class="muted small">Waiting for approval…</div>
+            </div>
+          {/if}
+          {#if pairingError}<div class="error">{pairingError}</div>{/if}
+        </section>
+
+        <section>
+          <h2>Paired devices</h2>
+          <div class="small muted">Approve or revoke other devices (a TV, for example). Each action is signed by your owner key.</div>
+          <input type="text" bind:value={code} oninput={() => (pending = null)} placeholder="Pairing code from the TV or device" autocomplete="off" />
+          <div class="row">
+            <button class="btn" disabled={devBusy || !code} onclick={checkCode}>Check pairing code</button>
+            <button class="btn" disabled={devBusy} onclick={listDevices}>Show paired devices</button>
+          </div>
+          {#if pending}
+            <div class="card">
+              <div>Approve {pending.label}?</div>
+              <select bind:value={scope} onchange={() => { if (scope !== 'triage') desktopStop = false }}>
+                <option value="view">View only</option>
+                <option value="triage">View + settle/snooze/wake</option>
+              </select>
+              <label class="small"><input type="checkbox" bind:checked={desktopView} /> See the desktop</label>
+              <label class="small"><input type="checkbox" bind:checked={desktopStop} disabled={scope !== 'triage'} /> Stop the desktop</label>
+              <div class="row"><button class="btn primary" disabled={devBusy} onclick={approve}>Approve device</button></div>
+            </div>
+          {/if}
+          {#each devices as device (device.id)}
+            <div class="card">
+              <div class="row">
+                <span class="small">{device.label} · {device.scope}</span>
+                <span class="spacer"></span>
+                <button class="btn danger" disabled={devBusy} onclick={() => (revoking = device)}>Revoke</button>
+              </div>
+              <label class="small"><input type="checkbox" bind:checked={device.desktopView} /> See the desktop</label>
+              <label class="small"><input type="checkbox" bind:checked={device.desktopStop} disabled={device.scope !== 'triage'} /> Stop the desktop</label>
+              <button class="btn" disabled={devBusy} onclick={() => saveDesktop(device)}>Save desktop access</button>
+            </div>
+          {/each}
+          {#if revoking}
+            <div class="card" role="alertdialog">
+              <div>Revoke {revoking.label}?</div>
+              <div class="row">
+                <button class="btn danger" onclick={() => revoking && revoke(revoking)}>Revoke access</button>
+                <button class="btn" onclick={() => (revoking = null)}>Cancel</button>
+              </div>
+            </div>
+          {/if}
+          {#if devMsg}<div class:error={devErr} role="status">{devMsg}</div>{/if}
+        </section>
+      {/if}
+    </div>
+  </div>
+</div>

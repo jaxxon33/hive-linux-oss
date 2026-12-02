@@ -1,0 +1,313 @@
+// A small fixture server standing in for hive-api *and* the relay, for the
+// end-to-end smoke test (like Tests/serve-fixture.py in the Apple app).
+// It verifies NIP-98 for real (id, signature, u, method, payload, window,
+// single use) with nostr-tools, so it also checks our signing interoperates.
+//
+//   node tests/mock-hive-api/server.mjs [--port 3100]
+//
+// Test controls (no auth): GET /__test/state, POST /__test/lose-next-receipt,
+// POST /__test/reset.
+import http from 'node:http'
+import https from 'node:https'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { getPublicKey, verifyEvent, nip19 } from 'nostr-tools'
+
+const SK = new Uint8Array(32); SK[31] = 3 // public scalar-3 test key
+export const OWNER = getPublicKey(SK)
+export const OWNER_NSEC = nip19.nsecEncode(SK)
+const AGENT_A = 'a1'.repeat(32)
+const AGENT_B = 'b2'.repeat(32)
+const MEDIA_HOST = 'media.mock.test'
+const SHA = 'c3'.repeat(32)
+
+const portArg = process.argv.indexOf('--port')
+const PORT = portArg > 0 ? Number(process.argv[portArg + 1]) : 0
+const now = () => Date.now()
+const hoursAgo = (h) => new Date(now() - h * 3600_000).toISOString()
+const sha256hex = (buf) => createHash('sha256').update(buf).digest('hex')
+
+// 1x1 PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+
+function fixtures() {
+  const chan = (id, name, status, ne = 0, inf = 0, type = 'stream') => ({
+    channelId: id, channelName: name, channelType: type, status, lastAt: hoursAgo(1),
+    counts: { needs_you: ne, in_flight: inf, snoozed: 0, settled: status === 'settled' ? 1 : 0 },
+  })
+  const thr = (rootId, channelId, channelName, o = {}) => ({
+    rootId, channelId, channelName, channelType: 'stream', rootAt: hoursAgo(5), rootSnippet: 'Thread ' + rootId.slice(0, 4),
+    lastId: rootId, lastAt: hoursAgo(1), lastLabel: 'Bee', lastSnippet: 'last', status: 'needs_you', count: 2, ...o,
+  })
+  const R = (c) => c.repeat(64)
+  const state = {
+    owner: OWNER,
+    channels: [
+      chan('11111111-1111-4111-8111-111111111111', 'buzz-ui', 'needs_you', 2),
+      chan('22222222-2222-4222-8222-222222222222', 'hive-desktop', 'in_flight', 0, 1),
+      chan('33333333-3333-4333-8333-333333333333', 'old-stuff', 'needs_you', 1),
+      chan('44444444-4444-4444-8444-444444444444', 'docs', 'settled'),
+      chan('55555555-5555-4555-8555-555555555555', 'bee', 'settled', 0, 0, 'dm'),
+    ],
+    threads: [
+      thr(R('1'), '11111111-1111-4111-8111-111111111111', 'buzz-ui', { rootSnippet: 'Long thread to read', lastId: 'e12', count: 12, proposal: { id: 'prop-1', verdict: 'settle', reason: 'all done', stale: false } }),
+      thr(R('2'), '11111111-1111-4111-8111-111111111111', 'buzz-ui', { rootSnippet: 'Should we ship?', reportKind: 'question', lastId: R('2'), lastAt: hoursAgo(300) }),
+      thr(R('3'), '22222222-2222-4222-8222-222222222222', 'hive-desktop', { status: 'in_flight', rootSnippet: 'Agent working', waiting: { since: hoursAgo(20), due: hoursAgo(2), overdue: true, source: 'agent' } }),
+      thr(R('5'), '22222222-2222-4222-8222-222222222222', 'hive-desktop', { status: 'in_flight', rootSnippet: 'Suggested close', proposal: { id: 'prop-5', verdict: 'settle', reason: 'finished', stale: false } }),
+      thr(R('4'), '33333333-3333-4333-8333-333333333333', 'old-stuff', { rootSnippet: 'Old backlog', lastAt: hoursAgo(400), rootAt: hoursAgo(401) }),
+    ],
+    members: {
+      '11111111-1111-4111-8111-111111111111': [
+        { pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '2026-09-04 00:00:00+00' },
+        { pubkey: AGENT_A, role: 'bot', label: 'Alpha Bee', joinedAt: '2026-09-04 00:00:00+00' },
+        { pubkey: AGENT_B, role: 'bot', label: 'Beta Bee', joinedAt: '2026-09-04 00:00:00+00' },
+        { pubkey: 'nope', role: 'bot', label: 'Broken', joinedAt: '' },
+      ],
+      '22222222-2222-4222-8222-222222222222': [
+        { pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '' },
+        { pubkey: AGENT_A, role: 'bot', label: 'Alpha Bee', joinedAt: '' },
+      ],
+    },
+    events: {}, // rootId -> [events]
+    relayEvents: [],
+    usedNip98: new Map(),
+    log: [],
+    devices: [{ id: 'dev-1', label: 'Living room TV', scope: 'view', createdAt: hoursAgo(100) }],
+    pendingPair: { ABCD1234: { label: 'Kitchen TV', expiresAt: hoursAgo(-1) } },
+    deviceTokens: new Map(),
+    pairings: new Map(),
+    loseNextReceipt: false,
+    revision: 1,
+  }
+  // The long thread: tall messages so reading needs scrolling; one has a screenshot.
+  state.events[R('1')] = Array.from({ length: 12 }, (_, i) => ({
+    id: i === 11 ? 'e12' : 'e' + (i + 1),
+    label: i === 0 ? 'Paul' : 'Alpha Bee',
+    createdAt: hoursAgo(12 - i),
+    content: `Message ${i + 1} @Paul\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : ''),
+    mentionsOwner: i % 3 === 0,
+    ...(i === 4 ? { images: [`https://${MEDIA_HOST}/media/${SHA}.png`] } : {}),
+  }))
+  state.events[R('2')] = [{ id: R('2'), label: 'Alpha Bee', createdAt: hoursAgo(300), content: 'Should we ship this week?', mentionsOwner: true }]
+  state.events[R('3')] = [{ id: R('3'), label: 'Alpha Bee', createdAt: hoursAgo(20), content: 'Working on it', mentionsOwner: false }]
+  state.events[R('5')] = [{ id: R('5'), label: 'Alpha Bee', createdAt: hoursAgo(2), content: 'All finished here.', mentionsOwner: false }]
+  state.events[R('4')] = [{ id: R('4'), label: 'Beta Bee', createdAt: hoursAgo(401), content: 'Old news', mentionsOwner: false }]
+  return state
+}
+
+let S = fixtures()
+const json = (res, status, body, headers = {}) => {
+  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
+  res.writeHead(status, { 'content-type': typeof body === 'string' || Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json', ...headers })
+  res.end(data)
+}
+const readBody = (req) => new Promise((resolve) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => resolve(Buffer.concat(c))) })
+
+function payload() {
+  const needs = S.threads.filter((t) => t.status === 'needs_you')
+  return {
+    revision: S.revision, generatedAt: new Date().toISOString(), needsYou: needs.length,
+    counts: { decisions: needs.filter((t) => t.reportKind === 'question').length, done: needs.filter((t) => t.reportKind === 'done').length, unclassified: 0, waiting: S.threads.filter((t) => t.waiting?.overdue).length, seedsDue: 0, suggestedSettles: S.threads.filter((t) => t.proposal && !t.proposal.stale && t.status !== 'settled').length },
+    threads: S.threads, channels: S.channels,
+  }
+}
+
+// ---- NIP-98 ----
+function origin(req) { return (req.socket.encrypted ? 'https://' : 'http://') + req.headers.host }
+function checkNip98(req, body, { windowSecs }) {
+  const header = req.headers.authorization ?? ''
+  if (!header.startsWith('Nostr ')) return { ok: false, why: 'missing Nostr authorization' }
+  let ev
+  try { ev = JSON.parse(Buffer.from(header.slice(6), 'base64').toString('utf8')) } catch { return { ok: false, why: 'bad header' } }
+  if (!verifyEvent(ev)) return { ok: false, why: 'bad signature or id' }
+  if (ev.kind !== 27235) return { ok: false, why: 'kind' }
+  if (ev.pubkey !== OWNER) return { ok: false, why: 'not owner' }
+  if (Math.abs(Math.floor(now() / 1000) - ev.created_at) > windowSecs) return { ok: false, why: 'stale' }
+  const tag = (n) => ev.tags.filter((t) => t[0] === n)
+  const u = tag('u'); const m = tag('method'); const p = tag('payload')
+  if (u.length !== 1 || u[0][1] !== origin(req) + req.url) return { ok: false, why: `u mismatch: ${u[0]?.[1]} vs ${origin(req) + req.url}` }
+  if (m.length !== 1 || m[0][1] !== req.method) return { ok: false, why: 'method mismatch' }
+  if (body.length > 0) { if (p.length !== 1 || p[0][1] !== sha256hex(body)) return { ok: false, why: 'payload mismatch' } }
+  if (S.usedNip98.has(ev.id)) return { ok: false, why: 'replayed nip98 id' }
+  S.usedNip98.set(ev.id, now())
+  return { ok: true, event: ev }
+}
+
+const ownerOrDevice = (req, body, scopeNeeded) => {
+  const auth = req.headers.authorization ?? ''
+  if (auth.startsWith('Nostr ')) { const r = checkNip98(req, body, { windowSecs: 60 }); return r.ok ? { who: 'owner' } : { error: r.why } }
+  if (auth.startsWith('Device ')) {
+    const dev = S.deviceTokens.get(auth.slice(7))
+    if (!dev) return { error: 'unknown device' }
+    if (req.headers['x-buzz-triage'] !== '1') return { error: 'missing x-buzz-triage' }
+    if (scopeNeeded === 'triage' && dev.scope !== 'triage') return { error: 'view-only device' }
+    return { who: 'device' }
+  }
+  return { error: 'unauthorized' }
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, origin(req))
+  const body = await readBody(req)
+  const path = url.pathname
+  const rec = (extra = {}) => S.log.push({ method: req.method, path: req.url, auth: (req.headers.authorization ?? '').split(' ')[0] || null, ...extra })
+
+  // ---- test controls ----
+  if (path === '/__test/state') return json(res, 200, { relayEvents: S.relayEvents, log: S.log, channels: S.channels.map((c) => c.channelId), members: S.members, threads: S.threads.map((t) => ({ rootId: t.rootId, status: t.status })) , devices: S.devices, tokens: [...S.deviceTokens.keys()].length, ownerNsec: OWNER_NSEC })
+  if (path === '/__test/lose-next-receipt' && req.method === 'POST') { S.loseNextReceipt = true; return json(res, 200, { ok: true }) }
+  if (path === '/__test/reset' && req.method === 'POST') { S = fixtures(); return json(res, 200, { ok: true }) }
+
+  // ---- reads (open, like a tailnet-only hive-api without "require sign-in") ----
+  if (req.method === 'GET') {
+    rec()
+    if (path === '/api/triage') return json(res, 200, payload())
+    if (path === '/api/triage/thread') {
+      const events = S.events[url.searchParams.get('root')] ?? []
+      return json(res, 200, { events, total: events.length, truncated: false })
+    }
+    if (path === '/api/usage') return json(res, 200, { refreshedAt: new Date().toISOString(), cacheSeconds: 300, providers: [
+      { id: 'claude-code', label: 'Claude Code', status: 'ok', scope: 'Max plan', note: 'Resets on a rolling window.', metrics: [
+        { label: '5h window', value: 42, unit: 'percent', windowSeconds: 18000, resetsAt: new Date(now() + 2 * 3600_000).toISOString() },
+        { label: '1wk window', value: 100, unit: 'percent', windowSeconds: 604800, resetsAt: new Date(now() + 3 * 86400_000).toISOString() } ] },
+      { id: 'codex', label: 'Codex', status: 'ok', scope: 'Plus', note: '', metrics: [{ label: '5h window', value: 12, unit: 'percent', windowSeconds: 18000, resetsAt: new Date(now() + 3600_000).toISOString() }] },
+      { id: 'cursor', label: 'Cursor', status: 'ok', scope: 'Pro', note: '', metrics: [{ label: 'Cursor Models', value: 31.5, unit: 'usd' }] },
+    ] })
+    if (path === '/api/gx10/system') return json(res, 200, { ok: true, cpuPercent: 23.4, gpuPercent: 71.2, collectedAt: new Date().toISOString(), stale: false, error: null })
+    if (path === '/api/version') return json(res, 200, { version: '0.9.0', commit: 'abcdef0123456789' })
+    if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: origin(req) + '/events', relayUrl: origin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST })
+    if (path === '/api/agents') return json(res, 200, { agents: [
+      { pubkey: AGENT_A, displayName: 'Alpha Bee', name: 'alpha', archived: false },
+      { pubkey: AGENT_B, name: 'beta' },
+      { pubkey: AGENT_A, displayName: 'Alpha duplicate' },
+      { pubkey: 'c4'.repeat(32), displayName: 'Archived Bee', archived: true },
+    ] })
+    const m = /^\/api\/channels\/([^/]+)\/members$/.exec(path)
+    if (m) { const list = S.members[m[1]]; return list ? json(res, 200, { members: list }) : json(res, 404, { error: 'channel not found' }) }
+    if (path === '/api/auth/device') {
+      const auth = req.headers.authorization ?? ''
+      const dev = auth.startsWith('Device ') ? S.deviceTokens.get(auth.slice(7)) : null
+      return json(res, 200, dev ? { paired: true, scope: dev.scope, label: dev.label } : { paired: false })
+    }
+    if (path === '/api/auth/devices') {
+      const r = checkNip98(req, body, { windowSecs: 60 })
+      rec({ nip98: r.ok ? 'ok' : r.why })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      const pair = url.searchParams.get('pair')
+      if (pair) { const p = S.pendingPair[pair]; return p ? json(res, 200, { pending: p }) : json(res, 404, { error: 'No such pairing code.' }) }
+      return json(res, 200, { devices: S.devices })
+    }
+    if (path === '/api/triage/media') {
+      const r = checkNip98(req, body, { windowSecs: 60 })
+      rec({ nip98: r.ok ? 'ok' : r.why, query: Object.fromEntries(url.searchParams) })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      const target = url.searchParams.get('url') ?? ''
+      if (!target.startsWith(`https://${MEDIA_HOST}/media/`)) return json(res, 400, { error: 'bad media url' })
+      if (url.searchParams.get('thumb') === '1' && target.includes('thumbless')) return json(res, 404, { error: 'no thumbnail' })
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=86400' }); return res.end(PNG)
+    }
+    return json(res, 404, { error: 'not found' })
+  }
+
+  // ---- writes ----
+  if (req.method === 'POST') {
+    if (path === '/api/triage') {
+      const auth = ownerOrDevice(req, body, 'triage')
+      rec({ auth_result: auth.who ?? auth.error, body: body.toString() })
+      if (auth.error) return json(res, 401, { error: auth.error })
+      const b = JSON.parse(body.toString())
+      if (b.action === 'accept' && auth.who !== 'owner') return json(res, 403, { error: 'owner required' })
+      const refused = []
+      if (b.action === 'settle') for (const i of b.items) { const t = S.threads.find((t) => t.rootId === i.rootId); if (t) { t.status = 'settled'; S.settleLog = [...(S.settleLog ?? []), i] } }
+      if (b.action === 'snooze') for (const id of b.rootIds) { const t = S.threads.find((t) => t.rootId === id); if (t) t.status = 'snoozed' }
+      if (b.action === 'wake') for (const id of b.rootIds) { const t = S.threads.find((t) => t.rootId === id); if (t) t.status = 'needs_you' }
+      if (b.action === 'undo') for (const id of b.rootIds) { const t = S.threads.find((t) => t.rootId === id); if (t && t.status !== 'needs_you') t.status = 'needs_you'; else refused.push(id) }
+      if (b.action === 'accept') for (const i of b.items) { const t = S.threads.find((t) => t.rootId === i.rootId); if (t?.proposal?.id === i.proposalId && !t.proposal.stale) t.status = 'settled'; else refused.push(i.rootId) }
+      S.revision++
+      return json(res, 200, { revision: S.revision, refused })
+    }
+    if (path === '/api/auth/device') {
+      rec()
+      const b = JSON.parse(body.toString() || '{}')
+      if (b.action === 'start') { const deviceCode = 'dc-' + S.pairings.size; const userCode = 'WXYZ' + String(1000 + S.pairings.size); S.pairings.set(deviceCode, { userCode, label: b.label, approved: false }); S.pendingPair[userCode] = { label: b.label, expiresAt: hoursAgo(-1) }; return json(res, 200, { userCode, deviceCode, expiresAt: hoursAgo(-1) }) }
+      if (b.action === 'poll') {
+        const p = S.pairings.get(b.deviceCode)
+        if (!p) return json(res, 200, { status: 'expired' })
+        if (!p.approved) return json(res, 200, { status: 'pending' })
+        const token = 'tok-' + sha256hex(Buffer.from(b.deviceCode)).slice(0, 16)
+        S.deviceTokens.set(token, { scope: p.scope, label: p.label })
+        return json(res, 200, { status: 'approved', token, scope: p.scope, label: p.label })
+      }
+    }
+    if (path === '/api/auth/devices') {
+      const r = checkNip98(req, body, { windowSecs: 60 })
+      rec({ nip98: r.ok ? 'ok' : r.why, body: body.toString() })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      const b = JSON.parse(body.toString())
+      if (b.action === 'approve') {
+        const p = S.pendingPair[b.userCode]; if (!p) return json(res, 404, { error: 'No such pairing code.' })
+        for (const pr of S.pairings.values()) if (pr.userCode === b.userCode) { pr.approved = true; pr.scope = b.scope }
+        S.devices.push({ id: 'dev-' + (S.devices.length + 1), label: p.label, scope: b.scope, createdAt: new Date().toISOString() })
+        delete S.pendingPair[b.userCode]
+        return json(res, 200, { approved: true, label: p.label })
+      }
+      if (b.action === 'revoke') { const before = S.devices.length; S.devices = S.devices.filter((d) => d.id !== b.id); return json(res, 200, { revoked: S.devices.length < before }) }
+    }
+
+    // ---- relay ----
+    if (path === '/events') {
+      const r = checkNip98(req, body, { windowSecs: 900 })
+      rec({ nip98: r.ok ? 'ok' : r.why })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      let ev
+      try { ev = JSON.parse(body.toString()) } catch { return json(res, 400, { error: 'bad json' }) }
+      if (!verifyEvent(ev)) return json(res, 200, { accepted: false, event_id: ev.id, message: 'invalid: bad signature' })
+      if (ev.pubkey !== OWNER) return json(res, 200, { accepted: false, event_id: ev.id, message: 'blocked: not a member' })
+      if (Math.abs(Math.floor(now() / 1000) - ev.created_at) > 900) return json(res, 200, { accepted: false, event_id: ev.id, message: 'invalid: created_at too far from now' })
+      const tag = (n) => ev.tags.find((t) => t[0] === n)
+      if (S.relayEvents.some((e) => e.id === ev.id)) return json(res, 200, { accepted: false, event_id: ev.id, message: 'duplicate: already have this event' })
+      if (ev.kind === 9007) {
+        const h = tag('h')[1]
+        if (S.channels.some((c) => c.channelId === h)) return json(res, 200, { accepted: false, event_id: ev.id, message: 'duplicate: channel already exists' })
+        S.channels.push({ channelId: h, channelName: tag('name')[1], channelType: 'stream', status: 'settled', lastAt: new Date().toISOString(), counts: { needs_you: 0, in_flight: 0, snoozed: 0, settled: 0 } })
+        S.members[h] = [{ pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '' }]
+      } else if (ev.kind === 9000) {
+        const h = tag('h')[1]; const p = tag('p')[1]
+        S.members[h]?.push({ pubkey: p, role: 'bot', label: p === AGENT_A ? 'Alpha Bee' : 'Beta Bee', joinedAt: '' })
+      } else if (ev.kind === 9) {
+        const h = tag('h')[1]; const e = ev.tags.find((t) => t[0] === 'e' && t[3] === 'reply')
+        const out = { id: ev.id, label: 'Paul', createdAt: new Date(ev.created_at * 1000).toISOString(), content: ev.content, mentionsOwner: false }
+        if (e) {
+          (S.events[e[1]] ??= []).push(out)
+          const t = S.threads.find((t) => t.rootId === e[1]); if (t) { t.lastId = ev.id; t.lastAt = out.createdAt; t.count++ }
+        } else {
+          S.events[ev.id] = [out]
+          const ch = S.channels.find((c) => c.channelId === h)
+          S.threads.push({ rootId: ev.id, channelId: h, channelName: ch?.channelName ?? '?', channelType: 'stream', rootAt: out.createdAt, rootSnippet: ev.content.slice(0, 60), lastId: ev.id, lastAt: out.createdAt, lastLabel: 'Paul', lastSnippet: ev.content.slice(0, 60), status: 'in_flight', count: 1 })
+        }
+      }
+      S.relayEvents.push(ev)
+      if (S.loseNextReceipt) { S.loseNextReceipt = false; return req.socket.destroy() } // stored, but the receipt is lost
+      return json(res, 200, { accepted: true, event_id: ev.id, message: '' })
+    }
+    if (path === '/query') {
+      const r = checkNip98(req, body, { windowSecs: 900 })
+      rec({ nip98: r.ok ? 'ok' : r.why, query: body.toString() })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      const [filter] = JSON.parse(body.toString())
+      return json(res, 200, S.relayEvents.filter((e) => (!filter.ids || filter.ids.includes(e.id)) && (!filter.authors || filter.authors.includes(e.pubkey)) && (!filter.kinds || filter.kinds.includes(e.kind))).slice(0, filter.limit ?? 100))
+    }
+  }
+  return json(res, req.method === 'GET' ? 404 : 405, { error: 'not found' })
+}
+
+const request = (req, res) => handle(req, res).catch((error) => {
+  console.error(error)
+  json(res, 500, { error: String(error) })
+})
+const server = process.env.HIVE_MOCK_TLS_CERT
+  ? https.createServer({
+      cert: readFileSync(process.env.HIVE_MOCK_TLS_CERT),
+      key: readFileSync(process.env.HIVE_MOCK_TLS_KEY),
+    }, request)
+  : http.createServer(request)
+server.listen(PORT, '127.0.0.1', () => console.log(JSON.stringify({ port: server.address().port, ownerPubkey: OWNER, ownerNsec: OWNER_NSEC })))

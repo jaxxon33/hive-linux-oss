@@ -1,0 +1,57 @@
+# Hive Linux maintainers
+#
+# Build and install on Omarchy / Arch:
+#   cd packaging/arch && makepkg -si
+#
+# By default this builds the checkout containing the PKGBUILD. Set HIVE_SRC
+# to build a different checkout.
+pkgname=hive-linux
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Hive 2 for Linux desktops: triage projects and threads (Tauri)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/jaxxon33/hive-linux-oss'
+license=('Apache-2.0')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsecret' 'dbus' 'openssl' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3')
+makedepends=('rust' 'cargo' 'nodejs' 'npm' 'pkgconf' 'git' 'base-devel')
+# A Secret Service is required to store the signing key; the app refuses to
+# save a key without one. Omarchy normally has gnome-keyring running.
+optdepends=('gnome-keyring: Secret Service for the signing key (recommended)'
+            'keepassxc: alternative Secret Service provider')
+options=('!lto')
+
+_src() { echo "${HIVE_SRC:-$(cd "$startdir/../.." && pwd)}"; }
+
+prepare() {
+  cd "$(_src)"
+  npm ci --no-audit --no-fund
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+}
+
+build() {
+  cd "$(_src)"
+  export HIVE_BUILD_COMMIT="$(git rev-parse --short=9 HEAD 2>/dev/null || echo "$pkgver")"
+  npm run build
+  cargo build --release --locked --features custom-protocol \
+    --manifest-path src-tauri/Cargo.toml
+}
+
+check() {
+  cd "$(_src)"
+  npm test
+  # Debug profile on purpose: a --release test build without the
+  # custom-protocol feature would overwrite the packaged binary with one that
+  # loads the dev server (http://localhost:1420) instead of the bundled UI.
+  cargo test --locked --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+  cd "$(_src)"
+  install -Dm755 src-tauri/target/release/hive-linux "$pkgdir/usr/bin/hive-linux"
+  install -Dm644 packaging/hive-linux.desktop "$pkgdir/usr/share/applications/hive-linux.desktop"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/hive-linux.png"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/hive-linux.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD_PARTY_NOTICES.md "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
+  install -Dm644 licenses/Catppuccin-MIT.txt "$pkgdir/usr/share/licenses/$pkgname/licenses/Catppuccin-MIT.txt"
+}

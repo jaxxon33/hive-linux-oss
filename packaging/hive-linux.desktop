@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hive 2
+Comment=Triage projects and threads with your agents
+Exec=hive-linux
+Icon=hive-linux
+Terminal=false
+Categories=Utility;Network;
+StartupWMClass=hive-linux

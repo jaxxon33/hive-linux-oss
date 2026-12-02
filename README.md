@@ -1,0 +1,132 @@
+# hive-linux
+
+Hive 2 for Linux desktops (first target: **Omarchy**, Arch with Hyprland), built
+with **Tauri 2**. It behaves like the iPhone/iPad/Mac Hive 2: the hexagon hive,
+project → thread navigation, Settle / Snooze / Next with the "read to the end"
+rule, replies with agent tiles, New Thread, resumable New Project, screenshots,
+quotas, GX10 telemetry, and Settings (server, signing identity, device pairing).
+
+The app reads and pairs through [hive-api](https://github.com/jaxxon33/hive-api-oss).
+It signs and publishes events directly to the Block Buzz relay. Use
+[hive-server](https://github.com/jaxxon33/hive-server-oss) to run the stack.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `src-tauri/` | Rust: signing, NIP-98, Secret Service, relay publisher, HTTP, local state, Tauri commands |
+| `src/` | Svelte 5 + Vite + TypeScript UI. `src/lib/` is DOM-free logic with vitest tests |
+| `tests/mock-hive-api/` | Fixture server standing in for hive-api and the relay (verifies NIP-98) |
+| `tests/e2e/` | WebDriver smoke test of the real binary (`run.sh`) |
+| `packaging/arch/` | `PKGBUILD` for Omarchy / Arch |
+| `docs/OMARCHY.md` | Build, run and Wayland notes |
+| `docs/reference/PALETTE.md` | Palette used by the app |
+| `DECISIONS.md` | Every judgement call, including the key-handling model |
+
+## Develop
+
+```sh
+npm ci
+npm run typecheck && npm test                       # frontend gates
+cd src-tauri
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo tauri dev                                     # needs: cargo install tauri-cli --version '^2'
+```
+
+System packages (Debian/Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev
+libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libsecret-1-dev
+libdbus-1-dev libssl-dev build-essential`. On Arch: `webkit2gtk-4.1 gtk3
+libsecret base-devel`.
+
+## Build a bundle
+
+```sh
+cd src-tauri && cargo tauri build      # deb + AppImage under target/release/bundle/
+```
+
+## End-to-end smoke test
+
+```sh
+cargo install tauri-driver --locked
+sudo apt install xvfb webkit2gtk-driver gnome-keyring dbus-x11   # or Arch equivalents
+(cd src-tauri && cargo tauri build --no-bundle)
+tests/e2e/run.sh
+```
+
+The smoke test starts a local HTTPS fixture and trusts its temporary CA only
+in the test processes. It starts a private D-Bus session with an unlocked gnome-keyring, the mock
+server, `tauri-driver` under Xvfb, and drives the app through first-run
+setup, key save, reading and Settle, replies, New Thread, New Project, device
+management and more. Screenshots land in `docs/screenshots/`.
+
+See [docs/OMARCHY.md](docs/OMARCHY.md) to install on Omarchy.
+
+### Live updates and working indicators
+
+The Desktop screen offers **Secure control…** when the server advertises a
+worker-side HTTPS control origin and an owner signing identity is connected.
+It opens the owner's browser using a one-use, owner-signed launch. Private
+typing goes directly to the worker, outside Hive/chat. Closing the page keeps
+agents paused; handback is explicit. Apple has the matching launch control;
+TV remains view/Stop only. Deployment and the security boundary are described
+in browser-broker `docs/OWNER_CONTROL.md`.
+
+Foreground views hold `/api/changes` through the Rust bridge. The server samples
+once per two seconds across all devices, returning compact version/activity
+notifications. Only a changed data version triggers a triage read. Working rings
+and per-agent labels use exact project/thread/pubkey matches; stale/disconnected
+activity clears. Reduce Motion keeps the indicators static. Hidden windows
+reconnect on visibility, and the existing 60-second polling is a recovery path.
+A successful send immediately refreshes its own device, with five seconds of
+read recovery for delayed relay projection.
+
+`node tests/e2e/working-browser.mjs` exercises the actual Svelte UI against a
+public-data IPC fixture with headless Chromium/chromedriver. It checks incoming
+threads, exact agent scope, removal, activity-only reads, and Reduce Motion.
+It does not exercise the native signing/keychain boundary.
+
+### Direct chat and project tools
+
+Hive can restart an agent from Settings, display project and thread canvases,
+open DMs, show message reactions and edit project membership. Restart and
+member removal require confirmation. Owners and admins are protected from
+removal. New agent memberships keep the bot role.
+
+Owner-only directory reads and mutations use fresh NIP-98 through Rust;
+canvas/reaction reads also support paired devices. Signed public pending
+actions persist through failed requests. Hidden DMs reopen through the relay
+command and are found again by exact participant lookup.
+
+`node tests/e2e/tools-browser.mjs` exercises all five built UI flows against
+public synthetic IPC data. The Rust integration suite separately verifies
+actual signatures, exact payload hashes, failed receipts, DM unhiding and
+member permissions. Browser fixture screenshots do not prove live owner actions.
+
+Messages show received reactions as read-only counts. Quick-reaction buttons
+are hidden, and messages with no reactions have no emoji row.
+
+
+### Self-hosting preview (Gate 3)
+
+Settings includes a bundled server setup guide, first-owner key generation or
+recovery import, a recoverable signed claim, and owner self-pairing for routine
+reads. A new provider connection requires the server's atomic create-only
+capability; keys never become relay events or readable configuration responses.
+Hosted agent creation persists its request ID/intent, resumes authorization and
+adds the agent as a bot to a selected project. Process status and a real reply
+remain separate. Stop stays stopped across server restarts.
+
+New addresses require HTTPS. Installation/owner pins are checked anonymously
+before sending saved credentials. Credentials, drafts, media and asynchronous
+view callbacks are isolated across server switches. Existing configured private
+connections retain their explicit upgrade binding.
+
+`node tests/e2e/hosting-browser.mjs` exercises the built Svelte forms with public
+synthetic IPC. `src-tauri/tests/hosting.rs` checks the real HTTP/signing/retry
+protocol against an in-process fixture. The explicitly invoked
+`cargo run --example self_host_acceptance` checks a disposable unclaimed
+server against a keyless test provider. Set `HIVE_GATE3_SERVER_URL`,
+`HIVE_GATE3_PROVIDER_URL`, `HIVE_GATE3_MODEL` and `HIVE_GATE3_CLAIM_FILE` to a
+mode-0600 file containing its one-use claim code. This test uses an in-memory
+credential store and stops its worker on exit. The desktop smoke test
+exercises the installed Secret Service separately.
