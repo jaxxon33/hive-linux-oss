@@ -83,6 +83,7 @@ function fixtures() {
   state.events[R('1')] = Array.from({ length: 12 }, (_, i) => ({
     id: i === 11 ? 'e12' : 'e' + (i + 1),
     label: i === 0 ? 'Paul' : 'Alpha Bee',
+    ...(i === 0 ? { pubkey: OWNER } : {}),
     createdAt: hoursAgo(12 - i),
     content: `Message ${i + 1} @Paul\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : ''),
     mentionsOwner: i % 3 === 0,
@@ -163,7 +164,7 @@ async function handle(req, res) {
     if (path === '/api/triage') return json(res, 200, payload())
     if (path === '/api/triage/thread') {
       const events = S.events[url.searchParams.get('root')] ?? []
-      return json(res, 200, { events, total: events.length, truncated: false })
+      return json(res, 200, { ownerPubkey: OWNER, events, total: events.length, truncated: false })
     }
     if (path === '/api/usage') return json(res, 200, { refreshedAt: new Date().toISOString(), cacheSeconds: 300, providers: [
       { id: 'claude-code', label: 'Claude Code', status: 'ok', scope: 'Max plan', note: 'Resets on a rolling window.', metrics: [
@@ -275,7 +276,7 @@ async function handle(req, res) {
         S.members[h]?.push({ pubkey: p, role: 'bot', label: p === AGENT_A ? 'Alpha Bee' : 'Beta Bee', joinedAt: '' })
       } else if (ev.kind === 9) {
         const h = tag('h')[1]; const e = ev.tags.find((t) => t[0] === 'e' && t[3] === 'reply')
-        const out = { id: ev.id, label: 'Paul', createdAt: new Date(ev.created_at * 1000).toISOString(), content: ev.content, mentionsOwner: false }
+        const out = { id: ev.id, pubkey: ev.pubkey, label: 'Paul', createdAt: new Date(ev.created_at * 1000).toISOString(), content: ev.content, mentionsOwner: false }
         if (e) {
           (S.events[e[1]] ??= []).push(out)
           const t = S.threads.find((t) => t.rootId === e[1]); if (t) { t.lastId = ev.id; t.lastAt = out.createdAt; t.count++ }

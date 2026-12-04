@@ -55,9 +55,10 @@ export function withMentions(segments: Segment[], mentionNames: string[]): Segme
   return out
 }
 
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Same display name, ignoring case (as @mentions are matched). */
+export const sameName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0
 
-export const isOwnerName = (name: string) => name.localeCompare('Paul', undefined, { sensitivity: 'accent' }) === 0
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const MD_IMAGE = /!\[[^\]\n]*\]\((https?:\/\/[^\s)]+)\)/g
 const BARE_IMAGE = /https?:\/\/[^\s<>()]+?\.(?:png|jpe?g|gif|webp)(?![\w/])/gi

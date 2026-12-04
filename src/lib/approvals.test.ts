@@ -4,8 +4,10 @@ import { offersQuickReply, quickReplyAnswered, quickReplyText } from './quick-re
 import { threadItems, type ProgressCard } from './progress'
 import type { ThreadEvent } from './types'
 
+const OWNER = 'owner-key'
+
 const post = (id: string, label: string, content: string): ThreadEvent => ({
-  id, label, content, pubkey: label === 'Paul' ? undefined : label, createdAt: '2026-11-17T03:00:00Z', mentionsOwner: false,
+  id, label, content, pubkey: label === 'Paul' ? OWNER : label, createdAt: '2026-11-17T03:00:00Z', mentionsOwner: false,
 })
 const card = (replies: ThreadEvent[]): ProgressCard => ({ agent: 'Sol', replies, state: 'review' })
 
@@ -64,7 +66,7 @@ describe('approval cards', () => {
       post('r1', 'Sol', 'Approve: Deploy v2\nStatus: review'),
       post('p', 'Paul', '@Sol wrong one, ship v3'),
       post('r2', 'Sol', 'Approve: Deploy v3\nStatus: review'),
-    ])
+    ], OWNER)
     const heads = latestApprovalIds(items)
     const cards = items.filter((i) => i.kind === 'card') as { kind: 'card'; card: ProgressCard }[]
     expect(cards).toHaveLength(2)

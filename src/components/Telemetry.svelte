@@ -41,11 +41,11 @@
     {#if !hive.usage}<span class="muted small">Quotas unavailable</span>{/if}
   </div>
   {#if hive.hasGx10}
-  <div class="gpu" data-testid="gx10" role="meter" aria-label="GX10 GPU usage"
+  <div class="gpu" data-testid="gx10" role="meter" aria-label="GPU usage"
     aria-valuemin="0" aria-valuemax="100" aria-valuenow={gpu ?? undefined}
     aria-valuetext={gpu === null ? 'Unavailable' : `${Math.round(gpu)}%`}>
     <div class="row small">
-      <b>GX10 GPU</b>
+      <b>GPU</b>
       <span class="spacer"></span>
       <span class="num">{gpu === null ? 'Unavailable' : `${Math.round(gpu)}%`}</span>
     </div>
