@@ -36,6 +36,8 @@
   let read = $state<ThreadRead | null>(null)
   let loadError = $state<string | null>(null)
   let members = $state<Member[]>([])
+  /** Every member's display name by key, the owner included. */
+  let memberLabels = $state<Map<string, string>>(new Map())
   let membersError = $state<string | null>(null)
   let mediaHost = $state<string | null>(null)
   let scroller: HTMLElement | undefined = $state()
@@ -111,7 +113,10 @@
     membersError = null
     api
       .members(channelId)
-      .then((m) => (members = sortRecipients(m.filter((x) => x.role !== 'owner'))))
+      .then((m) => {
+        memberLabels = new Map(m.flatMap((x) => (x.label ? [[x.pubkey.toLowerCase(), x.label] as const] : [])))
+        members = sortRecipients(m.filter((x) => x.role !== 'owner'))
+      })
       .catch(() => (membersError = 'Recipients unavailable. Open Reply to try again.'))
   })
 
@@ -149,7 +154,7 @@
       // Search hits have their own position.
       if (highlightId) return
       const ids = events.map((e) => e.id)
-      const own = new Set(events.filter(isOwner).map((e) => e.id))
+      const own = new Set(events.filter((e) => isOwner(e, read?.ownerPubkey)).map((e) => e.id))
       const target = openPosition(ids, loadLastRead(loadedRoot), own)
       if (!target) return
       // A message inside a progress card scrolls via its card.
@@ -166,7 +171,7 @@
 
   const events = $derived(read?.events ?? [])
   // Search results show the plain thread so the hit is never folded into a card.
-  const items = $derived(highlightId ? events.map((event) => ({ kind: 'message' as const, event })) : threadItems(events))
+  const items = $derived(highlightId ? events.map((event) => ({ kind: 'message' as const, event })) : threadItems(events, read?.ownerPubkey))
 
   // Re-measure when the viewport or any message changes size (screenshots load late).
   $effect(() => {
@@ -184,8 +189,14 @@
     return newerBelowFor(progress, thread.lastId, events.map((e) => e.id), loadError !== null)
   })
   const settle = $derived(settleState(newerBelow))
+  // The owner's display name, from the project's members or the owner's own posts.
+  const ownerName = $derived.by(() => {
+    const owner = read?.ownerPubkey
+    if (!owner) return null
+    return memberLabels.get(owner.toLowerCase()) ?? events.find((e) => isOwner(e, owner))?.label ?? null
+  })
   const mentionNames = $derived([
-    'Paul',
+    ...(ownerName ? [ownerName] : []),
     ...events.map((e) => e.label),
     ...(hive.payload?.channels ?? []).filter((c) => c.channelType === 'dm').map((c) => c.channelName),
   ])
@@ -385,7 +396,7 @@
         {@const owner = quickOwner(event)}
         <!-- No right-click menu: the browser's own menu keeps Copy (Paul, 27 Nov). -->
         <div class="relative" role="group" aria-label={owner ? `Question from ${event.label}` : undefined}>
-          <Message {event} {rootId} {mentionNames} {mediaHost} now={hive.now} highlight={event.id === highlightId} />
+          <Message {event} {rootId} {mentionNames} ownerPubkey={read?.ownerPubkey} {ownerName} {mediaHost} now={hive.now} highlight={event.id === highlightId} />
           {#if owner}
             {#if answered(event, owner)}
               <span class="muted small" data-testid="quick-reply-answered-{event.id}">Answered</span>

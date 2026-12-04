@@ -1,4 +1,3 @@
-import { isOwnerName } from './text'
 import type { Tone } from './tone'
 import type { ThreadEvent } from './types'
 
@@ -30,7 +29,9 @@ export function progressTone(state: ProgressState): Tone {
   return state === 'done' ? 'done' : state === 'inProgress' ? 'inFlight' : 'fresh'
 }
 
-export const isOwner = (e: ThreadEvent) => isOwnerName(e.label) || /^paul \(/i.test(e.label)
+/** Written by the server's owner. Matched by key, never by display name. */
+export const isOwner = (e: ThreadEvent, ownerPubkey?: string | null) =>
+  !!ownerPubkey && !!e.pubkey && e.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
 
 /** The state from a reply's last non-empty line, e.g. "Status: done". */
 export function progressStatus(content: string): ProgressState | null {
@@ -48,8 +49,8 @@ export const latestReply = (card: ProgressCard) => card.replies[card.replies.len
 export const itemKey = (item: ThreadItem) => (item.kind === 'message' ? item.event.id : latestReply(item.card).id)
 
 /** Cards sit where their latest reply is, so the newest state reads last. */
-export function threadItems(events: ThreadEvent[]): ThreadItem[] {
-  const agents = [...new Set(events.filter((e) => !isOwner(e)).map((e) => e.label))]
+export function threadItems(events: ThreadEvent[], ownerPubkey?: string | null): ThreadItem[] {
+  const agents = [...new Set(events.filter((e) => !isOwner(e, ownerPubkey)).map((e) => e.label))]
   const open = new Map<string, ThreadEvent[]>()
   const cards: ProgressCard[] = []
   const close = (agent: string, state: ProgressState) => {
@@ -58,7 +59,7 @@ export function threadItems(events: ThreadEvent[]): ThreadItem[] {
     if (replies?.length) cards.push({ agent, replies, state })
   }
   for (const event of events) {
-    if (isOwner(event)) {
+    if (isOwner(event, ownerPubkey)) {
       // A new ask while a card is open joins the same task.
       for (const agent of agents) if (!open.has(agent) && mentions(event.content, agent)) open.set(agent, [])
     } else if (open.has(event.label)) {

@@ -1,10 +1,11 @@
 # hive-linux
 
 Hive 2 for Linux desktops (first target: **Omarchy**, Arch with Hyprland), built
-with **Tauri 2**. It behaves like the iPhone/iPad/Mac Hive 2: the hexagon hive,
+with **Tauri 2**. It behaves like the iPhone/iPad/Mac
+[Hive 2](https://github.com/jaxxon33/hive-apple-source): the hexagon hive,
 project → thread navigation, Settle / Snooze / Next with the "read to the end"
 rule, replies with agent tiles, New Thread, resumable New Project, screenshots,
-quotas, GX10 telemetry, and Settings (server, signing identity, device pairing).
+quotas, GPU telemetry, and Settings (server, signing identity, device pairing).
 
 The app reads and pairs through [hive-api](https://github.com/jaxxon33/hive-api-oss).
 It signs and publishes events directly to the Block Buzz relay. Use

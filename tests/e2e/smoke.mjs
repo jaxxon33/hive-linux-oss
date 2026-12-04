@@ -130,7 +130,7 @@ async function main() {
   await waitFor(async () => (await exists('[data-testid=quota-claude-code]')), 'quota chip')
   check('quota chips for Claude / Codex / Cursor', (await bodyText()).includes('Claude') && (await bodyText()).includes('Codex') && (await bodyText()).includes('Cursor'))
   await waitSel('[data-testid=gx10][aria-valuenow="71.2"][aria-valuetext="71%"]')
-  check('GX10 GPU meter reports the expected value', true)
+  check('GPU meter reports the expected value', true)
   await click('[data-testid=quota-claude-code]')
   await waitText('Quota exhausted')
   check('quota modal shows an exhausted weekly window', (await bodyText()).includes('1wk window'))
