@@ -4,6 +4,7 @@ import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
 import { gx10Known } from './usage'
+import { whileVisible } from './visibility'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -107,7 +108,7 @@ class Hive {
   modal = $state<Modal>(null)
   /** A dialog is mid-send: Esc must not dismiss it. */
   modalBusy = $state(false)
-  /** Ticks every few seconds so relative times and GX10 freshness stay current. */
+  /** Ticks every few seconds so relative times and GPU freshness stay current. */
   now = $state(Date.now())
   threadHandlers: ThreadHandlers | null = null
   /** Set when a search hit should open, including one older than the newest page. */
@@ -197,7 +198,9 @@ class Hive {
     this.app = await api.appInfo().catch(() => null)
     this.server = await api.getServer().catch(() => '')
     this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
-    this.clock = setInterval(() => (this.now = Date.now()), 5000)
+    // Hidden windows make no requests and skip the clock; showing the window catches up.
+    this.clock = setInterval(whileVisible(document, () => (this.now = Date.now())), 5000)
+    document.addEventListener('visibilitychange', () => this.caughtUp())
     if (this.server) this.start()
   }
 
@@ -206,8 +209,17 @@ class Hive {
     void this.refresh()
     void this.refreshTelemetry()
     void this.followChanges(this.activityGeneration)
-    this.pollTimer = setInterval(() => void this.refresh(), 60_000)
-    this.telemetryTimer = setInterval(() => void this.refreshTelemetry(), 10_000)
+    this.pollTimer = setInterval(whileVisible(document, () => void this.refresh()), 60_000)
+    this.telemetryTimer = setInterval(whileVisible(document, () => void this.refreshTelemetry()), 10_000)
+  }
+
+  /** The window is shown again: refresh what the paused timers skipped. */
+  private caughtUp() {
+    if (document.hidden) return
+    this.now = Date.now()
+    if (!this.server || this.switching) return
+    void this.refresh()
+    void this.refreshTelemetry()
   }
 
   stop() {
