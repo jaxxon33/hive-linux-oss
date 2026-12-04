@@ -168,6 +168,8 @@ export interface ChatConfig {
   mediaHost: string
   /** The "Core team" New Project offers as one pick (hive-api HIVE_CORE_AGENTS). */
   coreAgents?: string[]
+  /** The owner set up a quota feed (hive-api HIVE_USAGE_SOURCE_URL). Only `true` shows quotas. */
+  usageConfigured?: boolean
 }
 
 export interface Attachment {

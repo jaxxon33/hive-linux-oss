@@ -21,6 +21,9 @@ pub struct ChatConfig {
     /// The "Core team" New Project offers as one pick (hive-api `HIVE_CORE_AGENTS`).
     #[serde(default)]
     pub core_agents: Vec<String>,
+    /// The owner set up a quota feed; only `true` shows quotas in the app.
+    #[serde(default)]
+    pub usage_configured: bool,
 }
 
 /// A stored event is resent as-is inside this age. The relay accepts

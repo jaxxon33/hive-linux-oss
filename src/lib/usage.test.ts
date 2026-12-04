@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exhausted, formatMetric, secondaryAlerts, shortLabel, gpuLevel, gpuUsage, gx10Fresh, gx10Known, headerProviders, headline, level, pace, percentText, resetCountdown } from './usage'
+import { exhausted, formatMetric, secondaryAlerts, shortLabel, gpuLevel, gpuUsage, gx10Fresh, gx10Known, headerProviders, headline, usageEnabled, level, pace, percentText, resetCountdown } from './usage'
 import type { UsageMetric, UsagePayload, UsageProvider } from './types'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
@@ -14,14 +14,24 @@ const provider = (id: string, metrics: UsageMetric[] = [], status = 'ok'): Usage
 })
 
 describe('header providers', () => {
-  it('keeps the four ok providers in header order', () => {
+  it('puts the familiar providers first, then the rest', () => {
     const usage: UsagePayload = {
       refreshedAt: iso(NOW),
       cacheSeconds: 300,
       providers: [provider('cursor-grok-bot'), provider('other'), provider('codex'), provider('claude-code'), provider('cursor', [], 'error')],
     }
-    expect(headerProviders(usage).map((p) => p.id)).toEqual(['claude-code', 'codex', 'cursor-grok-bot'])
+    expect(headerProviders(usage).map((p) => p.id)).toEqual(['claude-code', 'codex', 'cursor-grok-bot', 'other'])
     expect(headerProviders(null)).toEqual([])
+  })
+  it('shows any working provider from a custom feed, in feed order after the familiar ones', () => {
+    const usage: UsagePayload = { refreshedAt: iso(NOW), cacheSeconds: 300, providers: [provider('zeta'), provider('codex'), provider('alpha'), provider('beta', [], 'error')] }
+    expect(headerProviders(usage).map((p) => p.id)).toEqual(['codex', 'zeta', 'alpha'])
+  })
+  it('enables quotas only when the server advertises a feed', () => {
+    expect(usageEnabled({ usageConfigured: true })).toBe(true)
+    expect(usageEnabled({ usageConfigured: false })).toBe(false)
+    expect(usageEnabled({})).toBe(false)
+    expect(usageEnabled(null)).toBe(false)
   })
   it('picks the preferred headline metric, else the first', () => {
     const m = (label: string): UsageMetric => ({ label, value: 1, unit: 'percent' })

@@ -2,15 +2,25 @@
 import { parse } from './dates'
 import { theme } from './theme.svelte'
 import { PALETTE } from './tone'
-import type { Gx10Activity, UsageMetric, UsagePayload, UsageProvider } from './types'
+import type { ChatConfig, Gx10Activity, UsageMetric, UsagePayload, UsageProvider } from './types'
 
 const HEADER_ORDER = ['claude-code', 'codex', 'cursor', 'cursor-grok-bot']
 
+/** Quotas show only when the server says an owner-configured feed is set up. */
+export const usageEnabled = (config: Pick<ChatConfig, 'usageConfigured'> | null) => config?.usageConfigured === true
+
+/** Every working provider in the feed: the familiar ones first, then the rest in feed order. */
 export function headerProviders(usage: UsagePayload | null): UsageProvider[] {
   if (!usage) return []
+  const rank = (id: string) => {
+    const i = HEADER_ORDER.indexOf(id)
+    return i === -1 ? HEADER_ORDER.length : i
+  }
   return usage.providers
-    .filter((p) => p.status === 'ok' && HEADER_ORDER.includes(p.id))
-    .sort((a, b) => HEADER_ORDER.indexOf(a.id) - HEADER_ORDER.indexOf(b.id))
+    .map((p, index) => ({ p, index }))
+    .filter(({ p }) => p.status === 'ok')
+    .sort((a, b) => rank(a.p.id) - rank(b.p.id) || a.index - b.index)
+    .map(({ p }) => p)
 }
 
 export function providerTitle(p: UsageProvider): string {
@@ -24,7 +34,7 @@ export function providerTitle(p: UsageProvider): string {
     case 'cursor-grok-bot':
       return 'Grok Bot'
     default:
-      return p.label
+      return p.label || p.id
   }
 }
 
