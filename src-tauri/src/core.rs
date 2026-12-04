@@ -1737,7 +1737,13 @@ pub(crate) fn inbox_cache_key(server: &str, install: &str, owner: &str, token: &
     use sha2::{Digest, Sha256};
     let owner = owner.to_lowercase();
     let mut hash = Sha256::new();
-    for part in ["hive-inbox-cache-v1", server, install, owner.as_str(), token] {
+    for part in [
+        "hive-inbox-cache-v1",
+        server,
+        install,
+        owner.as_str(),
+        token,
+    ] {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part.as_bytes());
     }
@@ -1753,7 +1759,10 @@ mod tests {
         let base = inbox_cache_key("https://hive.example", "inst", "AB", "token-1");
         assert_eq!(base.len(), 64);
         assert!(!base.contains("token"));
-        assert_eq!(base, inbox_cache_key("https://hive.example", "inst", "ab", "token-1"));
+        assert_eq!(
+            base,
+            inbox_cache_key("https://hive.example", "inst", "ab", "token-1")
+        );
         for other in [
             inbox_cache_key("https://other.example", "inst", "ab", "token-1"),
             inbox_cache_key("https://hive.example", "inst2", "ab", "token-1"),
