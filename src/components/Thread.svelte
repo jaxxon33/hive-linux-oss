@@ -251,7 +251,7 @@
   }
 
   async function accept() {
-    if (!thread?.proposal || busy) return
+    if (!thread?.proposal || busy || !hive.canTriage) return
     busy = true
     acceptError = null
     try {
@@ -435,7 +435,7 @@
             <div class="small muted">Not offered: an agent is still waiting on your answer.</div>
           {:else if thread.proposal.verdict === 'settle' && thread.status !== 'settled'}
             <div>
-              <button class="btn" disabled={busy || !settle.canSettle} onclick={accept}>Accept suggested settlement</button>
+              <button class="btn" disabled={busy || !settle.canSettle || !hive.canTriage} onclick={accept}>Accept suggested settlement</button>
               {#if acceptError}<div class="small error">{acceptError}</div>{/if}
             </div>
           {/if}
@@ -443,7 +443,7 @@
 
         {#if !hive.canTriage}
           <div class="small muted">
-            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
           </div>
         {:else}
           <div class="buttons relative">
@@ -503,7 +503,7 @@
         <div class="muted small">This thread is no longer in the hive (settled).</div>
         {#if !hive.canTriage}
           <div class="small muted">
-            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
           </div>
         {:else}
           <div class="buttons">

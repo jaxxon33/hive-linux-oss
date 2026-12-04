@@ -147,6 +147,12 @@ pub async fn pairing_poll(core: Ctx<'_>, device_code: String) -> Result<Value> {
     core.pairing_poll(&device_code).await
 }
 
+/// Opaque key for the saved inbox; None means save nothing (see `Core::inbox_cache_key`).
+#[tauri::command]
+pub async fn inbox_cache_key(core: Ctx<'_>) -> Result<Option<String>> {
+    Ok(core.inbox_cache_key().await)
+}
+
 #[tauri::command]
 pub async fn unpair_local(core: Ctx<'_>) -> Result<()> {
     let _connection = core.connection_gate.read().await;

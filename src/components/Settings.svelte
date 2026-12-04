@@ -89,6 +89,7 @@
 
   async function disconnect() {
     await api.unpairLocal().catch((e) => (pairingError = errorMessage(e)))
+    hive.forgetSavedInbox()
     await hive.refresh()
   }
 

@@ -1,10 +1,11 @@
 import { isWorking, type WorkingActivity } from './working'
-import { api, errorMessage, type DeviceStatus, type SigningStatus } from './api'
+import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
 import { gx10Known, usageEnabled } from './usage'
 import { whileVisible } from './visibility'
+import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -44,6 +45,8 @@ export interface ThreadHandlers {
 class Hive {
   server = $state<string | null>(null)
   payload = $state<TriagePayload | null>(null)
+  /** Showing the saved inbox from this time; null once a live refresh lands. */
+  inboxSavedAt = $state<number | null>(null)
   error = $state<string | null>(null)
   workingActivity = $state<WorkingActivity | null>(null)
   private activityGeneration = 0
@@ -135,7 +138,8 @@ class Hive {
 
   /** Triage writes need the owner key or a triage-scope device. */
   get canTriage() {
-    return this.signing.saved || this.device?.scope === 'triage'
+    // Triage writes wait for a live refresh, never act on the saved inbox.
+    return (this.signing.saved || this.device?.scope === 'triage') && this.inboxSavedAt === null
   }
 
   channelById(id: string) {
@@ -202,8 +206,36 @@ class Hive {
     this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
     // Hidden windows make no requests and skip the clock; showing the window catches up.
     this.clock = setInterval(whileVisible(document, () => (this.now = Date.now())), 5000)
+    if (this.server) await this.restoreInbox()
     document.addEventListener('visibilitychange', () => this.caughtUp())
     if (this.server) this.start()
+  }
+
+  /** Show the saved inbox for this server and pairing until the first live refresh. */
+  private async restoreInbox() {
+    const key = await api.inboxCacheKey().catch(() => null)
+    const saved = loadInbox(localStorage, key, Date.now())
+    if (saved && !this.payload) {
+      this.payload = saved.payload
+      this.inboxSavedAt = saved.savedAt
+    }
+  }
+
+  /** Save a live inbox, or forget the saved one once this device is no longer paired. */
+  private async keepInbox(epoch: number, payload: TriagePayload | null) {
+    const key = await api.inboxCacheKey().catch(() => null)
+    if (epoch !== this.connectionEpoch || this.switching) return
+    if (!key) this.forgetSavedInbox()
+    else if (payload) saveInbox(localStorage, key, payload, Date.now())
+  }
+
+  /** Remove the saved inbox from disk, and from screen if it is showing. */
+  forgetSavedInbox() {
+    clearInbox(localStorage)
+    if (this.inboxSavedAt !== null) {
+      this.payload = null
+      this.inboxSavedAt = null
+    }
   }
 
   start() {
@@ -257,6 +289,8 @@ class Hive {
     this.desktop = null
     this.desktopError = null
     this.payload = null
+    this.inboxSavedAt = null
+    clearInbox(localStorage)
     this.usage = null
     this.usageOn = false
     this.gx10 = null
@@ -318,10 +352,15 @@ class Hive {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.device = device
       this.payload = payload
+      this.inboxSavedAt = null
       this.error = null
+      void this.keepInbox(epoch, payload)
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.error = errorMessage(e)
+      // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
+      if (e instanceof ApiError && e.kind === 'auth_rejected') this.forgetSavedInbox()
+      else void this.keepInbox(epoch, null)
     }
     await this.refreshDesktop()
   }
