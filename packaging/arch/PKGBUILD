@@ -6,7 +6,7 @@
 # By default this builds the checkout containing the PKGBUILD. Set HIVE_SRC
 # to build a different checkout.
 pkgname=hive-linux
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Hive 2 for Linux desktops: triage projects and threads (Tauri)'
 arch=('x86_64' 'aarch64')
