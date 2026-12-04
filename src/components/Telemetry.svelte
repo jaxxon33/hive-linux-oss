@@ -38,7 +38,7 @@
         {/each}
       </button>
     {/each}
-    {#if !hive.usage}<span class="muted small">Quotas unavailable</span>{/if}
+    {#if hive.usageOn && !hive.usage}<span class="muted small">Quotas unavailable</span>{/if}
   </div>
   {#if hive.hasGx10}
   <div class="gpu" data-testid="gx10" role="meter" aria-label="GX10 GPU usage"

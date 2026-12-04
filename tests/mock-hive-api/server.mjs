@@ -174,7 +174,7 @@ async function handle(req, res) {
     ] })
     if (path === '/api/gx10/system') return json(res, 200, { ok: true, cpuPercent: 23.4, gpuPercent: 71.2, collectedAt: new Date().toISOString(), stale: false, error: null })
     if (path === '/api/version') return json(res, 200, { version: '0.9.0', commit: 'abcdef0123456789' })
-    if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: origin(req) + '/events', relayUrl: origin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST })
+    if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: origin(req) + '/events', relayUrl: origin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST, usageConfigured: true })
     if (path === '/api/agents') return json(res, 200, { agents: [
       { pubkey: AGENT_A, displayName: 'Alpha Bee', name: 'alpha', archived: false },
       { pubkey: AGENT_B, name: 'beta' },

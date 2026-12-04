@@ -3,7 +3,7 @@ import { api, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
-import { gx10Known } from './usage'
+import { gx10Known, usageEnabled } from './usage'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -77,6 +77,8 @@ class Hive {
   }
 
   usage = $state<UsagePayload | null>(null)
+  /** This server advertises a quota feed; otherwise quotas stay hidden and unpolled. */
+  usageOn = $state(false)
   gx10 = $state<Gx10Activity | null>(null)
   /** This server has ever sent a GPU sample; otherwise the GPU row is hidden. */
   hasGx10 = $state(false)
@@ -244,6 +246,7 @@ class Hive {
     this.desktopError = null
     this.payload = null
     this.usage = null
+    this.usageOn = false
     this.gx10 = null
     this.hasGx10 = false
     this.backend = null
@@ -270,12 +273,14 @@ class Hive {
   async refreshTelemetry() {
     // Telemetry failures must not stop projects or threads from loading.
     const epoch = this.connectionEpoch
+    const quotas = usageEnabled(await this.chatConfig())
     const [usage, gx10, backend] = await Promise.all([
-      api.usage().catch(() => null),
+      quotas ? api.usage().catch(() => null) : null,
       api.gx10().catch(() => null),
       api.version().catch(() => null),
     ])
     if (epoch !== this.connectionEpoch || this.switching) return
+    this.usageOn = quotas
     this.usage = usage
     this.gx10 = gx10
     this.hasGx10 = gx10Known(localStorage, this.server, gx10)
