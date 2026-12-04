@@ -432,7 +432,7 @@
 
         {#if !hive.canTriage}
           <div class="small muted">
-            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
           </div>
         {:else}
           <div class="buttons relative">
@@ -492,7 +492,7 @@
         <div class="muted small">This thread is no longer in the hive (settled).</div>
         {#if !hive.canTriage}
           <div class="small muted">
-            Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.
+            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
           </div>
         {:else}
           <div class="buttons">

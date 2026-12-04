@@ -3,7 +3,7 @@
   import { channelTitle } from '../lib/triage'
   import { channelTone, threadTone, toneFill, toneLabel, toneInk } from '../lib/tone'
   import type { HiveFilter } from '../lib/triage'
-  import { parse } from '../lib/dates'
+  import { parse, relative } from '../lib/dates'
   import Hex, { type HexItem } from './Hex.svelte'
   import Telemetry from './Telemetry.svelte'
   import { QUIET_IDLE_DAYS, splitQuiet } from '../lib/quiet'
@@ -142,6 +142,7 @@
   <Telemetry />
   {/if}
 
+  {#if hive.inboxSavedAt !== null}<div class="muted small" data-testid="saved-inbox">Saved inbox from {relative(new Date(hive.inboxSavedAt).toISOString(), hive.now)}. Settle and snooze return when the server answers.</div>{/if}
   {#if hive.error}<div class="error" role="alert">{hive.error}</div>{/if}
   {#if !hive.payload && !hive.error}<div class="muted">Loading the hive…</div>{/if}
   {#if hive.payload && items.length === 0}<div class="muted empty">No projects yet. Create one with New Thread → New Project.</div>{/if}

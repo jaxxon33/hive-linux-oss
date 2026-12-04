@@ -133,6 +133,8 @@ export const api = {
   pairingStart: (label: string) => call<PairingStart>('pairing_start', { label }),
   pairingPoll: (deviceCode: string) => call<PairingPoll>('pairing_poll', { deviceCode }),
   unpairLocal: () => call<void>('unpair_local'),
+  /** Opaque saved-inbox key from the Rust layer; null when this device is not paired. */
+  inboxCacheKey: () => call<string | null>('inbox_cache_key'),
 
   devicesPreview: (code: string) => call<{ pending: Pending }>('devices_preview', { code }),
   devicesList: () => call<{ devices: PairedDevice[] }>('devices_list'),

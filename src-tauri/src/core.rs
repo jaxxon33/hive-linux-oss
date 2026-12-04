@@ -191,6 +191,20 @@ impl Core {
         }
     }
 
+    /// Opaque name for the webview's saved inbox (same rule as the Apple
+    /// client): the pinned installation and owner plus a hash of this device's
+    /// pairing token. Works offline and never hands the token to the webview.
+    /// None when the server is unpinned or this device is not paired, so the
+    /// webview saves nothing.
+    pub async fn inbox_cache_key(&self) -> Option<String> {
+        let server = self.server_url();
+        let pin = self.local.server_pin(&server)?;
+        let install = pin.get("installPubkey")?.as_str()?.to_owned();
+        let owner = pin.get("owner")?.as_str()?.to_owned();
+        let token = self.device_token_for(&server).await?;
+        Some(inbox_cache_key(&server, &install, &owner, token.as_str()))
+    }
+
     pub(crate) fn forget_token_cache(&self) {
         *self.token_cache.lock().unwrap() = None;
     }
@@ -1718,9 +1732,38 @@ fn saved_photo_name(media_url: &str) -> String {
     }
 }
 
+/// SHA-256 over length-prefixed parts, so different inputs never share a key.
+pub(crate) fn inbox_cache_key(server: &str, install: &str, owner: &str, token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let owner = owner.to_lowercase();
+    let mut hash = Sha256::new();
+    for part in ["hive-inbox-cache-v1", server, install, owner.as_str(), token] {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    hex::encode(hash.finalize())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inbox_cache_key_binds_installation_owner_and_pairing() {
+        let base = inbox_cache_key("https://hive.example", "inst", "AB", "token-1");
+        assert_eq!(base.len(), 64);
+        assert!(!base.contains("token"));
+        assert_eq!(base, inbox_cache_key("https://hive.example", "inst", "ab", "token-1"));
+        for other in [
+            inbox_cache_key("https://other.example", "inst", "ab", "token-1"),
+            inbox_cache_key("https://hive.example", "inst2", "ab", "token-1"),
+            inbox_cache_key("https://hive.example", "inst", "cd", "token-1"),
+            inbox_cache_key("https://hive.example", "inst", "ab", "token-2"),
+            inbox_cache_key("https://hive.example", "ins", "tab", "token-1"),
+        ] {
+            assert_ne!(base, other);
+        }
+    }
 
     #[test]
     fn saved_photo_names_stay_inside_the_folder() {

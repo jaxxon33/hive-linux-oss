@@ -106,6 +106,7 @@ pub fn run() {
             commands::pairing_start,
             commands::pairing_poll,
             commands::unpair_local,
+            commands::inbox_cache_key,
             commands::devices_preview,
             commands::devices_list,
             commands::devices_approve,

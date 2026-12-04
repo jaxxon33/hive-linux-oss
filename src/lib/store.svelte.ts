@@ -4,6 +4,7 @@ import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
 import { gx10Known } from './usage'
+import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -43,6 +44,8 @@ export interface ThreadHandlers {
 class Hive {
   server = $state<string | null>(null)
   payload = $state<TriagePayload | null>(null)
+  /** Showing the saved inbox from this time; null once a live refresh lands. */
+  inboxSavedAt = $state<number | null>(null)
   error = $state<string | null>(null)
   workingActivity = $state<WorkingActivity | null>(null)
   private activityGeneration = 0
@@ -132,7 +135,8 @@ class Hive {
 
   /** Triage writes need the owner key or a triage-scope device. */
   get canTriage() {
-    return this.signing.saved || this.device?.scope === 'triage'
+    // Triage writes wait for a live refresh, never act on the saved inbox.
+    return (this.signing.saved || this.device?.scope === 'triage') && this.inboxSavedAt === null
   }
 
   channelById(id: string) {
@@ -198,7 +202,33 @@ class Hive {
     this.server = await api.getServer().catch(() => '')
     this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
     this.clock = setInterval(() => (this.now = Date.now()), 5000)
+    if (this.server) await this.restoreInbox()
     if (this.server) this.start()
+  }
+
+  /** Show the saved inbox for this server and pairing until the first live refresh. */
+  private async restoreInbox() {
+    const key = await api.inboxCacheKey().catch(() => null)
+    const saved = loadInbox(localStorage, key, Date.now())
+    if (saved && !this.payload) {
+      this.payload = saved.payload
+      this.inboxSavedAt = saved.savedAt
+    }
+  }
+
+  /** Save a live inbox, or forget the saved one once this device is no longer paired. */
+  private async keepInbox(epoch: number, payload: TriagePayload | null) {
+    const key = await api.inboxCacheKey().catch(() => null)
+    if (epoch !== this.connectionEpoch || this.switching) return
+    if (!key) {
+      clearInbox(localStorage)
+      if (this.inboxSavedAt !== null) {
+        this.payload = null
+        this.inboxSavedAt = null
+      }
+    } else if (payload) {
+      saveInbox(localStorage, key, payload, Date.now())
+    }
   }
 
   start() {
@@ -243,6 +273,8 @@ class Hive {
     this.desktop = null
     this.desktopError = null
     this.payload = null
+    this.inboxSavedAt = null
+    clearInbox(localStorage)
     this.usage = null
     this.gx10 = null
     this.hasGx10 = false
@@ -301,10 +333,14 @@ class Hive {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.device = device
       this.payload = payload
+      this.inboxSavedAt = null
       this.error = null
+      void this.keepInbox(epoch, payload)
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.error = errorMessage(e)
+      // Offline keeps the saved inbox; a lost pairing (the key is gone) drops it.
+      void this.keepInbox(epoch, null)
     }
     await this.refreshDesktop()
   }
