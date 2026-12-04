@@ -34,7 +34,7 @@ export function providerTitle(p: UsageProvider): string {
     case 'cursor-grok-bot':
       return 'Grok Bot'
     default:
-      return p.label
+      return p.label || p.id
   }
 }
 

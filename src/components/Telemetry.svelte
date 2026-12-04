@@ -14,6 +14,7 @@
       <span><i class="dot" style="background:{toneFill(tone)}"></i>{toneLabel(tone)}</span>
     {/each}
   </div>
+  {#if hive.usageOn}
   <div class="chips">
     {#each providers as p (p.id)}
       {@const metric = headline(p)}
@@ -38,8 +39,9 @@
         {/each}
       </button>
     {/each}
-    {#if hive.usageOn && !hive.usage}<span class="muted small">Quotas unavailable</span>{/if}
+    {#if !hive.usage}<span class="muted small">Quotas unavailable</span>{/if}
   </div>
+  {/if}
   {#if hive.hasGx10}
   <div class="gpu" data-testid="gx10" role="meter" aria-label="GX10 GPU usage"
     aria-valuemin="0" aria-valuemax="100" aria-valuenow={gpu ?? undefined}
