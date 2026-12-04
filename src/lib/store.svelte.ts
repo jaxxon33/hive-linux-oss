@@ -1,5 +1,5 @@
 import { isWorking, type WorkingActivity } from './working'
-import { api, errorMessage, type DeviceStatus, type SigningStatus } from './api'
+import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
@@ -220,14 +220,16 @@ class Hive {
   private async keepInbox(epoch: number, payload: TriagePayload | null) {
     const key = await api.inboxCacheKey().catch(() => null)
     if (epoch !== this.connectionEpoch || this.switching) return
-    if (!key) {
-      clearInbox(localStorage)
-      if (this.inboxSavedAt !== null) {
-        this.payload = null
-        this.inboxSavedAt = null
-      }
-    } else if (payload) {
-      saveInbox(localStorage, key, payload, Date.now())
+    if (!key) this.forgetSavedInbox()
+    else if (payload) saveInbox(localStorage, key, payload, Date.now())
+  }
+
+  /** Remove the saved inbox from disk, and from screen if it is showing. */
+  forgetSavedInbox() {
+    clearInbox(localStorage)
+    if (this.inboxSavedAt !== null) {
+      this.payload = null
+      this.inboxSavedAt = null
     }
   }
 
@@ -339,8 +341,9 @@ class Hive {
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.error = errorMessage(e)
-      // Offline keeps the saved inbox; a lost pairing (the key is gone) drops it.
-      void this.keepInbox(epoch, null)
+      // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
+      if (e instanceof ApiError && e.kind === 'auth_rejected') this.forgetSavedInbox()
+      else void this.keepInbox(epoch, null)
     }
     await this.refreshDesktop()
   }

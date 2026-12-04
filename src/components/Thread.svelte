@@ -240,7 +240,7 @@
   }
 
   async function accept() {
-    if (!thread?.proposal || busy) return
+    if (!thread?.proposal || busy || !hive.canTriage) return
     busy = true
     acceptError = null
     try {
@@ -424,7 +424,7 @@
             <div class="small muted">Not offered: an agent is still waiting on your answer.</div>
           {:else if thread.proposal.verdict === 'settle' && thread.status !== 'settled'}
             <div>
-              <button class="btn" disabled={busy || !settle.canSettle} onclick={accept}>Accept suggested settlement</button>
+              <button class="btn" disabled={busy || !settle.canSettle || !hive.canTriage} onclick={accept}>Accept suggested settlement</button>
               {#if acceptError}<div class="small error">{acceptError}</div>{/if}
             </div>
           {/if}

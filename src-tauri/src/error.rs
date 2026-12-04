@@ -71,7 +71,14 @@ impl AppError {
         Self::new("network", format!("Network error: {detail}"))
     }
     pub fn http(status: u16, message: Option<String>) -> Self {
-        Self::new("http", message.unwrap_or_else(|| format!("HTTP {status}")))
+        // Refused credentials get their own kind, so the app can drop what it
+        // saved for this pairing (the saved inbox).
+        let kind = if matches!(status, 401 | 403) {
+            "auth_rejected"
+        } else {
+            "http"
+        };
+        Self::new(kind, message.unwrap_or_else(|| format!("HTTP {status}")))
     }
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new("invalid", message)

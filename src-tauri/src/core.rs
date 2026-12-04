@@ -199,8 +199,14 @@ impl Core {
     pub async fn inbox_cache_key(&self) -> Option<String> {
         let server = self.server_url();
         let pin = self.local.server_pin(&server)?;
-        let install = pin.get("installPubkey")?.as_str()?.to_owned();
         let owner = pin.get("owner")?.as_str()?.to_owned();
+        // Config-owned servers pin no installation key (see `status_identity`);
+        // tag both forms so neither can collide with the other.
+        let install = match pin.get("installPubkey").and_then(Value::as_str) {
+            Some(key) => format!("install:{key}"),
+            None if pin["ownerSource"] == "config" => "config-only".to_owned(),
+            None => return None,
+        };
         let token = self.device_token_for(&server).await?;
         Some(inbox_cache_key(&server, &install, &owner, token.as_str()))
     }
@@ -1755,6 +1761,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refused_credentials_have_their_own_error_kind() {
+        assert_eq!(AppError::http(401, None).kind, "auth_rejected");
+        assert_eq!(AppError::http(403, None).kind, "auth_rejected");
+        assert_eq!(AppError::http(404, None).kind, "http");
+    }
+
+    #[test]
     fn inbox_cache_key_binds_installation_owner_and_pairing() {
         let base = inbox_cache_key("https://hive.example", "inst", "AB", "token-1");
         assert_eq!(base.len(), 64);
@@ -1769,6 +1782,7 @@ mod tests {
             inbox_cache_key("https://hive.example", "inst", "cd", "token-1"),
             inbox_cache_key("https://hive.example", "inst", "ab", "token-2"),
             inbox_cache_key("https://hive.example", "ins", "tab", "token-1"),
+            inbox_cache_key("https://hive.example", "config-only", "ab", "token-1"),
         ] {
             assert_ne!(base, other);
         }
