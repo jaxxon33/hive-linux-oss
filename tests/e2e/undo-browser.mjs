@@ -7,7 +7,7 @@ const children=[]
 const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore'});children.push(p);return p}
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const root='1'.repeat(64), asking='2'.repeat(64), channel='11111111-1111-4111-8111-111111111111'
-const choice='3'.repeat(64), ordinary='4'.repeat(64), owner='c'.repeat(64), agent='a'.repeat(64)
+const choice='3'.repeat(64), ordinary='4'.repeat(64), multi='5'.repeat(64), owner='c'.repeat(64), agent='a'.repeat(64)
 let sid
 const driver='http://127.0.0.1:19535'
 async function wd(method,path,body) {
@@ -48,7 +48,8 @@ try {
    const events=args.root==='${asking}' ? [
      event('${asking}','Continue?\\nChoices: Yes / No\\nStatus: question'),
      event('${ordinary}','Which build?\\nStatus: question'),
-     event('${choice}','Run checks?\\nChoices: Yes / No\\nStatus: review')
+     event('${choice}','Run checks?\\nChoices: Yes / No\\nStatus: review'),
+     event('${multi}','Two quick ones.\\n\\n**Which build?**\\nChoices: Beta / Release\\n\\nWhich devices?\\nChoices (all that apply): iPhone / iPad / Mac\\nStatus: question')
    ] : [event(args.root,'Done.')];
    return {ownerPubkey:'${owner}',events,total:events.length,truncated:false};
  }
@@ -87,6 +88,24 @@ try {
    channelId:channel,rootId:asking,content:'@Codex Yes',recipients:[agent],requestId:choice
  }])
  assert.equal(await exec(`return !!document.querySelector('[data-testid="quick-replies-${asking}"] button:not(:disabled)')`),true)
+ // Multiple choice: pick one + all that apply, then Send.
+ const multiSel = '[data-testid="quick-replies-' + multi + '"]'
+ const send = `document.querySelector('[data-testid="quick-reply-send-${multi}"]')`
+ const tap = label => exec(`[...document.querySelectorAll('${multiSel} button')].find(b=>b.textContent.trim().replace(/^✓ /,'')===arguments[0]).click()`,[label])
+ await until(`return !!${send}`)
+ assert.equal(await exec(`return ${send}.disabled`),true)
+ await tap('iPad'); await tap('Mac'); await tap('iPad'); await tap('iPhone')
+ assert.equal(await exec(`return ${send}.disabled`),true, 'pick-one question still unanswered')
+ await tap('Release'); await tap('Beta')
+ assert.deepEqual(await exec(`return [...document.querySelectorAll('${multiSel} button[aria-pressed="true"]')].map(b=>b.textContent.trim())`),['Beta','✓ iPhone','✓ Mac'])
+ mkdirSync(shots,{recursive:true})
+ await exec(`document.querySelector('${multiSel}').scrollIntoView()`)
+ writeFileSync(`${shots}/multi-choice.png`,Buffer.from(await wd('GET',`/session/${sid}/screenshot`),'base64'))
+ await exec(`${send}.click()`)
+ await until(`return !!document.querySelector('[data-testid="quick-reply-answered-${multi}"]')`)
+ assert.deepEqual(await exec('return window.replyCalls[1]'), {
+   channelId:channel,rootId:asking,content:'@Codex\n1. Which build? → Beta\n2. Which devices? → iPhone, Mac',recipients:[agent],requestId:multi
+ })
  mkdirSync(shots,{recursive:true})
  writeFileSync(`${shots}/blocked-suggestion.png`,Buffer.from(await wd('GET',`/session/${sid}/screenshot`),'base64'))
  // Settle, then Undo.
@@ -102,7 +121,7 @@ try {
  await until(`return window.st['${root}']==='needs_you' && window.calls.join()===\`settle:${root},undo:${root}\``)
  // The toast goes away by itself after a settle nobody undoes.
  await exec(`window.st['${root}']='needs_you'`)
- console.log('PASS: quick reply Undo prevents sending; a single exact reply leaves the other ask available; Settle Undo reopens the thread')
+ console.log('PASS: quick reply Undo prevents sending; multiple choice sends one numbered answer; a single exact reply leaves the other ask available; Settle Undo reopens the thread')
 } finally {
  if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
  for(const child of children)child.kill()
