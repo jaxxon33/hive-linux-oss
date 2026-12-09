@@ -380,6 +380,38 @@ async fn provider_credentials_in_urls_are_refused_before_network_access() {
 }
 
 #[tokio::test]
+async fn subscriptions_carry_no_key_and_need_a_server_that_offers_them() {
+    let (f, origin) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir);
+    c.connect_server(&origin).await.unwrap();
+    let before = f.lock().unwrap().requests.len();
+    // A key or an address on a subscription is refused before any request.
+    for body in [
+        json!({"kind":"claude-subscription","apiKey":"public-test-value","createOnly":true}),
+        json!({"kind":"grok-subscription","baseUrl":"https://provider.example/v1","createOnly":true}),
+    ] {
+        assert_eq!(
+            c.hosted_request("PUT", "providers/claude", Some(body))
+                .await
+                .unwrap_err()
+                .kind,
+            "invalid"
+        );
+    }
+    assert_eq!(f.lock().unwrap().requests.len(), before);
+    // This fixture server offers neither subscriptions nor sign-in checks.
+    let plain = json!({"kind":"claude-subscription","createOnly":true});
+    let refused = c.hosted_request("PUT", "providers/claude", Some(plain)).await.unwrap_err();
+    assert_eq!(refused.kind, "server_version");
+    let refused = c.hosted_request("POST", "providers/claude/check", Some(json!({}))).await.unwrap_err();
+    assert_eq!(refused.kind, "server_version");
+    for (method, path) in [("GET", "providers/claude/check"), ("POST", "providers/claude/start"), ("POST", "providers//check")] {
+        assert_eq!(c.hosted_request(method, path, None).await.unwrap_err().kind, "invalid", "{method} {path}");
+    }
+}
+
+#[tokio::test]
 async fn an_old_unpaired_read_cannot_erase_a_newly_approved_token() {
     let (f, origin) = server().await;
     let dir = tempfile::tempdir().unwrap();

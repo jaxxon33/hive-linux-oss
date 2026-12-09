@@ -84,7 +84,8 @@ export interface SetupStatus {
   capabilities: { bootstrap: string[]; hosted: { available: boolean; capabilities?: string[]; providerKinds?: string[] } };
 }
 export interface HostedAgent { id: string; name: string; pubkey: string; state: string; desired: string; lastError?: string; instructions: string; providerId: string; model: string }
-export interface HostedProvider { id: string; kind: string; baseUrl?: string; hasKey: boolean }
+export interface SignInCheck { signedIn: boolean; models: string[]; error: string | null; checkedAt: string }
+export interface HostedProvider { id: string; kind: string; baseUrl?: string; hasKey: boolean; subscription?: string | null; signIn?: SignInCheck | null }
 
 export interface ServerReview { server: string; previous: SetupStatus | null; current: SetupStatus }
 export const api = {

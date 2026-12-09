@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte'
   import { providerConnection } from '../lib/provider-connection'
   import { selfHostGuide } from '../lib/self-host-guide'
-  import { api as commands, errorMessage, type SetupStatus, type HostedAgent, type HostedProvider } from '../lib/api'
+  import { api as commands, errorMessage, type SetupStatus, type HostedAgent, type HostedProvider, type SignInCheck } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
@@ -20,6 +20,14 @@
   let pending = $state<Creation | null>(null)
   const supported = $derived(status?.capabilities.hosted.available && status?.capabilities.hosted.capabilities?.includes('agent-create-request-id-v1'))
   const chosen = $derived(providers.find(p => p.id === providerId))
+  // Subscriptions: the vendor's own coding app, signed in on the server with `sudo ./hive login <cli>`.
+  const planNames: Record<string, string> = { claude: 'Claude', chatgpt: 'ChatGPT', antigravity: 'Google Antigravity', grok: 'Grok' }
+  const planName = (cli: string) => planNames[cli] ?? cli
+  const subscriptionKinds = $derived(status?.capabilities.hosted.capabilities?.includes('subscription-providers-v1')
+    ? (status?.capabilities.hosted.providerKinds ?? []).filter(k => k.endsWith('-subscription')) : [])
+  const cliOf = (kind: string) => kind.replace(/-subscription$/, '')
+  const signInText = (p: HostedProvider) => !p.signIn ? 'Sign-in not checked yet.'
+    : p.signIn.signedIn ? `Signed in. Checked ${new Date(p.signIn.checkedAt).toLocaleString()}.` : (p.signIn.error ?? 'Not signed in.')
   const draftKey = () => {
     if (!status) throw new Error('Check this server before loading a creation request.')
     return `hive.hosted.create|${hive.server}|${status.installPubkey}|${status.owner}`
@@ -99,6 +107,19 @@
     }, error => { connectionFailed = true; connectionMessage = error })
   }
 
+  async function addSubscription(kind: string) {
+    const cli = cliOf(kind)
+    await api.hosted('PUT', `providers/${cli}`, { kind, createOnly: true })
+    await load()
+    providerId = cli; consent = false
+    message = `Added ${planName(cli)} (my subscription). Now sign in on your server: sudo ./hive login ${cli}. Then choose Check sign-in.`
+  }
+  async function checkSignIn(p: HostedProvider) {
+    const result = await api.hosted<SignInCheck>('POST', `providers/${p.id}/check`, {})
+    await load()
+    message = result.signedIn ? `${planName(p.subscription ?? p.id)} is signed in.` : (result.error ?? 'Not signed in.')
+  }
+
   onMount(() => { void run(check) })
   onDestroy(() => { recovery = ''; recoveryInput = ''; apiKey = ''; code = '' })
 </script>
@@ -173,12 +194,34 @@
           <input type="text" bind:value={name} aria-label="Agent name" placeholder="Agent name" maxlength="60" />
           <textarea bind:value={instructions} aria-label="Day-to-day instructions" placeholder="Day-to-day instructions" rows="4"></textarea>
           <select aria-label="Provider connection" bind:value={providerId} onchange={() => consent = false}><option value="">Choose a connection</option>{#each providers as provider}<option value={provider.id}>{provider.id}</option>{/each}</select>
-          <input type="text" bind:value={model} aria-label="Model ID" placeholder="Model ID from this provider" />
-          {#if chosen}
+          <input type="text" bind:value={model} aria-label="Model ID" placeholder={chosen?.subscription ? 'Model (Check sign-in lists them)' : 'Model ID from this provider'} list="hosted-models" />
+          <datalist id="hosted-models">{#each chosen?.signIn?.models ?? [] as option}<option value={option}></option>{/each}</datalist>
+          {#if chosen?.subscription}
+            <p class="small">Messages, instructions and attachments from projects you add this agent to will be processed by {planName(chosen.subscription)} on your own plan, through your server. It answers only you.</p>
+            <label><input type="checkbox" bind:checked={consent} /> I allow {planName(chosen.subscription)} to process that content</label>
+          {:else if chosen}
             <p class="small">Messages, instructions and attachments from projects you add this agent to will be processed through your server by {chosen.baseUrl ?? chosen.kind}.</p>
             <label><input type="checkbox" bind:checked={consent} /> I allow this provider to process that content</label>
           {/if}
           <button class="btn primary" disabled={busy || !name.trim() || !model.trim() || !chosen || !consent} onclick={() => run(create)}>Create agent</button>
+        {/if}
+        {#if subscriptionKinds.length}
+          <h3>Use your own subscription</h3>
+          <p class="small muted">Agents can run on your own plan instead of an API key. You sign in once, in your server's terminal; the sign-in stays on your server and Hive never sees it. These agents answer only you.</p>
+          {#each subscriptionKinds as kind (kind)}
+            {@const cli = cliOf(kind)}
+            {@const connection = providers.find(p => p.kind === kind)}
+            <div class="card">
+              <strong>{planName(cli)} (my subscription)</strong>
+              {#if connection}
+                <div class="small" role="status">{signInText(connection)}</div>
+                <p class="small muted">To sign in, run this on your server: <code>sudo ./hive login {cli}</code></p>
+                <button class="btn" disabled={busy} onclick={() => run(() => checkSignIn(connection))}>Check sign-in</button>
+              {:else}
+                <button class="btn" disabled={busy} onclick={() => run(() => addSubscription(kind))}>Add {planName(cli)}</button>
+              {/if}
+            </div>
+          {/each}
         {/if}
         <h3>Add an OpenAI-compatible connection</h3>
         <p class="small muted">Enter your own endpoint and model ID. Compatibility must be checked with that provider. The key is sent only to this server, never published to the relay.</p>
