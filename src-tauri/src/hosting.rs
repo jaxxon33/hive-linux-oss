@@ -315,7 +315,9 @@ impl Core {
             ));
         }
         if subscription {
-            let body = body.as_ref().ok_or_else(|| AppError::invalid("Missing connection."))?;
+            let body = body
+                .as_ref()
+                .ok_or_else(|| AppError::invalid("Missing connection."))?;
             if !body["baseUrl"].is_null() || !body["apiKey"].is_null() {
                 return Err(AppError::invalid(
                     "A subscription connection takes no address or key. Sign in on your server instead.",

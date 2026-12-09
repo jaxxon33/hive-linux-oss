@@ -402,12 +402,26 @@ async fn subscriptions_carry_no_key_and_need_a_server_that_offers_them() {
     assert_eq!(f.lock().unwrap().requests.len(), before);
     // This fixture server offers neither subscriptions nor sign-in checks.
     let plain = json!({"kind":"claude-subscription","createOnly":true});
-    let refused = c.hosted_request("PUT", "providers/claude", Some(plain)).await.unwrap_err();
+    let refused = c
+        .hosted_request("PUT", "providers/claude", Some(plain))
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, "server_version");
-    let refused = c.hosted_request("POST", "providers/claude/check", Some(json!({}))).await.unwrap_err();
+    let refused = c
+        .hosted_request("POST", "providers/claude/check", Some(json!({})))
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, "server_version");
-    for (method, path) in [("GET", "providers/claude/check"), ("POST", "providers/claude/start"), ("POST", "providers//check")] {
-        assert_eq!(c.hosted_request(method, path, None).await.unwrap_err().kind, "invalid", "{method} {path}");
+    for (method, path) in [
+        ("GET", "providers/claude/check"),
+        ("POST", "providers/claude/start"),
+        ("POST", "providers//check"),
+    ] {
+        assert_eq!(
+            c.hosted_request(method, path, None).await.unwrap_err().kind,
+            "invalid",
+            "{method} {path}"
+        );
     }
 }
 
