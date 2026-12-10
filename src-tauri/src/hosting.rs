@@ -290,8 +290,16 @@ impl Core {
             ["agents", v, action] => {
                 id(v) && method == "POST" && matches!(*action, "start" | "stop")
             }
+            ["providers", v, "check"] => id(v) && method == "POST",
             _ => false,
         };
+        // A subscription (`claude-subscription`, …) is signed in on the
+        // server itself, so it never carries an address or a key.
+        let subscription = method == "PUT"
+            && body
+                .as_ref()
+                .and_then(|b| b["kind"].as_str())
+                .is_some_and(|kind| kind.ends_with("-subscription"));
         if !allowed {
             return Err(AppError::invalid("Unsupported agent operation."));
         }
@@ -306,7 +314,16 @@ impl Core {
                 "A saved creation request ID is required.",
             ));
         }
-        if method == "PUT" && path.starts_with("providers/") {
+        if subscription {
+            let body = body
+                .as_ref()
+                .ok_or_else(|| AppError::invalid("Missing connection."))?;
+            if !body["baseUrl"].is_null() || !body["apiKey"].is_null() {
+                return Err(AppError::invalid(
+                    "A subscription connection takes no address or key. Sign in on your server instead.",
+                ));
+            }
+        } else if method == "PUT" && path.starts_with("providers/") {
             if let Some(body) = &body {
                 let endpoint = body["baseUrl"]
                     .as_str()
@@ -335,6 +352,19 @@ impl Core {
         }
         let status = self.setup_status().await?;
         let hosted = &status["capabilities"]["hosted"];
+        let offers = |capability: &str| {
+            hosted["capabilities"]
+                .as_array()
+                .is_some_and(|caps| caps.iter().any(|c| c == capability))
+        };
+        if (subscription && !offers("subscription-providers-v1"))
+            || (path.ends_with("/check") && !offers("provider-check-v1"))
+        {
+            return Err(AppError::new(
+                "server_version",
+                "Update the server to use your own subscription with agents.",
+            ));
+        }
         if hosted["available"] != true
             || (method == "POST"
                 && path == "agents"
