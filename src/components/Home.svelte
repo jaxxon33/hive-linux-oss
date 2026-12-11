@@ -101,8 +101,7 @@
   ])
 
   function next() {
-    const n = hive.next(null)
-    if (n) hive.openThread(n)
+    hive.openDeck()
   }
 </script>
 

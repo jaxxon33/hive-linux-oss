@@ -9,6 +9,7 @@
   import Desktop from './components/Desktop.svelte'
   import Filtered from './components/Filtered.svelte'
   import Jobs from './components/Jobs.svelte'
+  import Deck from './components/Deck.svelte'
   import Home from './components/Home.svelte'
   import NewProject from './components/NewProject.svelte'
   import NewThread from './components/NewThread.svelte'
@@ -33,6 +34,13 @@
     return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
   }
 
+  // Enter on a focused button or link activates that control. The deck's
+  // Enter shortcut only opens the thread when nothing else has focus.
+  function control(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null
+    return !!el && (el.tagName === 'BUTTON' || el.tagName === 'A' || !!el.closest('button, a'))
+  }
+
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
   function onkeydown(e: KeyboardEvent) {
     // Ctrl+Z undoes the last settle/snooze while its toast shows.
@@ -47,6 +55,8 @@
         if (!hive.modalBusy) hive.modal = null
       } else if (hive.threadHandlers?.dismiss()) {
         // Esc closed the Snooze menu; stay in the thread.
+      } else if (hive.deckHandlers?.dismiss()) {
+        // Esc closed the deck's Snooze choices; the card stays.
       } else if (hive.path.length > 0 && (hive.hasServer || hive.route.name !== 'settings')) {
         hive.back()
       }
@@ -57,15 +67,19 @@
     const h = hive.threadHandlers
     if (e.key === 'n') {
       if (h) h.next()
-      else {
-        const n = hive.next(null)
-        if (n) hive.openThread(n)
-      }
+      else if (hive.route.name !== 'deck') hive.openDeck()
     } else if (e.key === 'e' && h) h.settle()
     else if (e.key === 's' && h) h.snooze()
     else if (e.key === 'r' && h) {
       e.preventDefault()
       h.reply()
+    } else if (hive.route.name === 'deck' && hive.deckHandlers && !hive.deckHandlers.snoozeOpen) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); hive.deckHandlers.skip() }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); hive.deckHandlers.snooze() }
+      else if (e.key === 'Enter' && !e.defaultPrevented && !control(e.target)) {
+        e.preventDefault()
+        hive.deckHandlers.open()
+      }
     }
   }
 
@@ -94,6 +108,8 @@
     <Jobs />
   {:else if route.name === 'desktop'}
     <Desktop />
+  {:else if route.name === 'deck'}
+    <Deck />
   {:else}
     <Settings />
   {/if}

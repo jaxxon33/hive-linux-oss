@@ -2,7 +2,7 @@ import { isWorking, type WorkingActivity } from './working'
 import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
-import { channelStats, channelTitle, isFresh, nextThread, sortChannels, threadsIn, type HiveFilter } from './triage'
+import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannels, threadsIn, type DeckQueue, type HiveFilter } from './triage'
 import { gx10Known, usageEnabled } from './usage'
 import { whileVisible } from './visibility'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
@@ -19,6 +19,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'desktop' }
   | { name: 'jobs' }
+  | { name: 'deck' }
 
 export type Modal =
   | { kind: 'newThread' }
@@ -33,6 +34,14 @@ export type Modal =
   | null
 
 /** What the open thread view lets the keyboard do. */
+export interface DeckHandlers {
+  snoozeOpen: boolean
+  skip(): void
+  snooze(): void
+  open(): void
+  dismiss(): boolean
+}
+
 export interface ThreadHandlers {
   settle(): void
   next(): void
@@ -116,6 +125,8 @@ class Hive {
   /** Ticks every few seconds so relative times and GPU freshness stay current. */
   now = $state(Date.now())
   threadHandlers: ThreadHandlers | null = null
+  deck: DeckQueue | null = $state(null)
+  deckHandlers: DeckHandlers | null = null
   /** Set when a search hit should open, including one older than the newest page. */
   focusRequest = $state<{ rootId: string; eventId: string } | null>(null)
 
@@ -164,6 +175,14 @@ class Hive {
 
   next(after: { rootId: string; channelId: string } | null) {
     return nextThread(this.payload, after)
+  }
+
+  /** Home Next: one queue, captured now. Empty when nothing needs you. */
+  openDeck() {
+    const queue = deckQueue(this.payload?.threads ?? [], { kind: 'home' })
+    if (queue.rootIds.length === 0) return
+    this.deck = queue
+    this.go({ name: 'deck' })
   }
 
   titleOf(channelId: string) {
