@@ -142,7 +142,14 @@ try {
 
   console.log('PASS: quick-prompts-browser')
 } finally {
-  chrome.kill()
   vite.kill()
-  rmSync(profile, { recursive: true, force: true })
+  // Wait for Chrome to exit so it stops writing to the profile before removal.
+  const exited = new Promise((resolve) => chrome.once('exit', resolve))
+  chrome.kill()
+  await Promise.race([exited, delay(1500)])
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch {
+    console.warn('Temporary browser profile retained:', profile)
+  }
 }
