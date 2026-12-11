@@ -110,6 +110,45 @@ export function appendMention(text: string, title: string): string {
   return text + (text === '' || text.endsWith(' ') ? '' : ' ') + `@${title} `
 }
 
+export interface ComposerQuickPrompt {
+  id: 'continue' | 'next-step'
+  label: string
+  text: string
+  testId: string
+}
+
+/** One-tap prompts shown between Close and Send in the composer. */
+export const COMPOSER_QUICK_PROMPTS: readonly ComposerQuickPrompt[] = [
+  { id: 'continue', label: 'Continue', text: 'continue.', testId: 'composer-quick-continue' },
+  {
+    id: 'next-step',
+    label: 'Next step?',
+    text: "what's the next step or is this thread ready to be settled?",
+    testId: 'composer-quick-next-step',
+  },
+] as const
+
+function hasMention(text: string, title: string): boolean {
+  if (!title) return true
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])@${escapeRegex(title)}(?![\\p{L}\\p{N}_-])`, 'u')
+  return re.test(text)
+}
+
+/** Ensure every selected recipient is mentioned and append a one-tap quick prompt cleanly. */
+export function composeQuickPrompt(text: string, recipientTitles: readonly string[], prompt: string): string {
+  let base = text
+  for (const title of recipientTitles) {
+    if (!hasMention(base, title)) base = appendMention(base, title)
+  }
+  const trimmedEnd = base.replace(/[ \t]+$/, '')
+  if (trimmedEnd === '') return prompt
+  if (trimmedEnd.endsWith('\n')) return trimmedEnd + prompt
+  if (trimmedEnd === prompt || trimmedEnd.endsWith(` ${prompt}`) || trimmedEnd.endsWith(`\n${prompt}`)) {
+    return trimmedEnd
+  }
+  return `${trimmedEnd} ${prompt}`
+}
+
 /** Enter sends; Shift-Enter or any other modifier keeps the new line, and so does Enter while an
  * input method is composing (Paul, 2026-10-15). */
 export function enterSends(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'>): boolean {

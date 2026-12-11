@@ -5,7 +5,7 @@
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
-  import { appendMention, enterSends, sniffImageType } from '../lib/text'
+  import { appendMention, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, sniffImageType, type ComposerQuickPrompt } from '../lib/text'
   import { pastedFiles } from '../lib/paste'
   import type { Attachment, Member } from '../lib/types'
   import Modal from './Modal.svelte'
@@ -73,6 +73,22 @@
       recipients.length > 0 &&
       recipients.every((r) => memberKeys.has(r)),
   )
+  const selectedMemberTitles = $derived(members.filter((m) => recipients.includes(m.pubkey)).map((m) => m.title))
+  const canQuickBase = $derived(
+    !busy && !uploading && !pending &&
+      loaded &&
+      recipients.length > 0 &&
+      recipients.every((r) => memberKeys.has(r)),
+  )
+  function canQuickSend(prompt: ComposerQuickPrompt): boolean {
+    if (!canQuickBase) return false
+    return composeQuickPrompt(text, selectedMemberTitles, prompt.text).length <= LIMIT
+  }
+  async function quickSend(prompt: ComposerQuickPrompt) {
+    if (!canQuickSend(prompt)) return
+    text = composeQuickPrompt(text, selectedMemberTitles, prompt.text)
+    await send()
+  }
   const title = $derived(rootId ? 'Reply' : 'New Thread')
 
   onMount(async () => {
@@ -257,6 +273,18 @@
 
 <Modal {title} onclose={() => (hive.modal = null)} busy={busy || uploading}>
   {#snippet actions()}
+    <!-- Quick-prompt buttons sit between Close and Send. -->
+    {#each COMPOSER_QUICK_PROMPTS as prompt (prompt.id)}
+      <button
+        class="btn"
+        data-testid={prompt.testId}
+        title={prompt.text}
+        disabled={!canQuickSend(prompt)}
+        onclick={() => void quickSend(prompt)}
+      >
+        {prompt.label}
+      </button>
+    {/each}
     <!-- Send sits top right, like the Apple apps (Paul, 2026-10-11). -->
     <button class="btn primary" data-testid="send" disabled={!(canSend || (pending && !busy && !uploading))} onclick={send}>
       {pending ? 'Retry Send' : 'Send'}
