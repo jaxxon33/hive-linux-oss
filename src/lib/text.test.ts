@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendMention, blocks, enterSends, extractImages, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, withMentions } from './text'
+import { appendMention, blocks, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, extractImages, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, withMentions } from './text'
 
 const SHA = 'a'.repeat(64)
 const SHA2 = 'b'.repeat(64)
@@ -126,5 +126,32 @@ describe('blocks', () => {
 
   it('keeps ordinary text as one paragraph', () => {
     expect(blocks('a\n\n  b')).toEqual([{ type: 'para', text: 'a\n\n  b' }])
+  })
+})
+
+describe('composeQuickPrompt', () => {
+  const continuePrompt = COMPOSER_QUICK_PROMPTS[0].text
+  const nextStepPrompt = COMPOSER_QUICK_PROMPTS[1].text
+
+  it('appends the prompt after an existing mention with trailing space', () => {
+    expect(composeQuickPrompt('@Ada ', ['Ada'], continuePrompt)).toBe('@Ada continue.')
+    expect(composeQuickPrompt('@Ada ', ['Ada'], nextStepPrompt)).toBe(
+      "@Ada what's the next step or is this thread ready to be settled?",
+    )
+  })
+
+  it('adds missing mentions for selected recipients', () => {
+    expect(composeQuickPrompt('', ['Ada'], continuePrompt)).toBe('@Ada continue.')
+    expect(composeQuickPrompt('@Ada ', ['Ada', 'Bo'], continuePrompt)).toBe('@Ada @Bo continue.')
+  })
+
+  it('distinguishes prefix-matching recipient names', () => {
+    expect(composeQuickPrompt('@Bo-2 ', ['Bo', 'Bo-2'], continuePrompt)).toBe('@Bo-2 @Bo continue.')
+  })
+
+  it('handles missing trailing space, newlines, and duplicate retries', () => {
+    expect(composeQuickPrompt('@Ada', ['Ada'], continuePrompt)).toBe('@Ada continue.')
+    expect(composeQuickPrompt('@Ada\n', ['Ada'], continuePrompt)).toBe('@Ada\ncontinue.')
+    expect(composeQuickPrompt('@Ada continue.', ['Ada'], continuePrompt)).toBe('@Ada continue.')
   })
 })

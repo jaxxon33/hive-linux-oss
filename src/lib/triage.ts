@@ -71,6 +71,68 @@ export function nextThread(
   return next.rootId === current?.rootId ? null : next
 }
 
+
+export type DeckScope = { kind: 'home' } | { kind: 'project'; channelId: string }
+
+export interface DeckQueue {
+  rootIds: string[]
+  index: number
+}
+
+export type DeckEnd = { kind: 'all-clear' } | { kind: 'pending'; count: number }
+export type DeckPlace = { kind: 'card'; rootId: string } | { kind: 'end'; end: DeckEnd }
+
+function deckInScope(t: TriageThread, scope: DeckScope): boolean {
+  return scope.kind === 'home' || t.channelId === scope.channelId
+}
+
+function deckRank(t: TriageThread): number {
+  return isAsk(t) ? 0 : t.reportKind === 'done' ? 2 : 1
+}
+
+/** One pass, in the same order as nextThread. Built once; do not walk nextThread (it wraps). */
+export function deckQueue(threads: TriageThread[], scope: DeckScope): DeckQueue {
+  const rootIds = threads
+    .map((t, offset) => ({ t, offset }))
+    .filter(({ t }) => t.status === 'needs_you' && deckInScope(t, scope))
+    .sort((a, b) => deckRank(a.t) - deckRank(b.t) || a.offset - b.offset)
+    .map(({ t }) => t.rootId)
+  return { rootIds, index: 0 }
+}
+
+/** Walk past cards that are no longer needs-you. Does not wrap. */
+export function deckResolve(queue: DeckQueue, threads: TriageThread[], scope: DeckScope): DeckQueue {
+  const byId = new Map(threads.map((t) => [t.rootId, t]))
+  let index = queue.index
+  while (index < queue.rootIds.length) {
+    const t = byId.get(queue.rootIds[index])
+    if (t && t.status === 'needs_you' && deckInScope(t, scope)) break
+    index += 1
+  }
+  return index === queue.index ? queue : { rootIds: queue.rootIds, index }
+}
+
+/**
+ * Drop rootId when it is still the card on screen.
+ * A card that has already left needs-you is not followed by an extra skip.
+ */
+export function deckDrop(queue: DeckQueue, threads: TriageThread[], scope: DeckScope, rootId: string): DeckQueue {
+  const resolved = deckResolve(queue, threads, scope)
+  if (resolved.index >= resolved.rootIds.length || resolved.rootIds[resolved.index] !== rootId) return resolved
+  return deckResolve({ rootIds: resolved.rootIds, index: resolved.index + 1 }, threads, scope)
+}
+
+export function deckPlace(queue: DeckQueue, threads: TriageThread[], scope: DeckScope): DeckPlace {
+  const resolved = deckResolve(queue, threads, scope)
+  if (resolved.index < resolved.rootIds.length) return { kind: 'card', rootId: resolved.rootIds[resolved.index] }
+  const count = threads.filter((t) => t.status === 'needs_you' && deckInScope(t, scope)).length
+  return { kind: 'end', end: count === 0 ? { kind: 'all-clear' } : { kind: 'pending', count } }
+}
+
+export function deckEndLabel(end: DeckEnd): string {
+  return end.kind === 'all-clear' ? 'All clear' : `End of review, ${end.count} left pending`
+}
+
 export type HiveFilter = 'needsYou' | 'decisions' | 'done' | 'waiting' | 'suggestions'
 
 export const FILTER_TITLES: Record<HiveFilter, string> = {

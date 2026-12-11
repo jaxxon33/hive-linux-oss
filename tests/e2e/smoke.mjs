@@ -246,9 +246,15 @@ async function main() {
   await waitSel('button.hex')
   check('Esc goes back to Home', (await bodyText()).includes('New Thread'))
   await key('n')
+  await waitSel('[data-testid=deck-card]')
+  check('n opens the review deck from Home', true)
+  await key('\uE007')
   await waitSel('[data-testid=messages]')
-  check('n opens the next thread from Home', true)
-  await key('')
+  check('Enter opens the thread from the deck', true)
+  await key('\uE00C')
+  await waitSel('[data-testid=deck-card]')
+  check('Back returns to the same deck', true)
+  await key('\uE00C')
   await waitSel('button.hex')
 
   // ---- accept a suggested settlement (owner-only, NIP-98) ----

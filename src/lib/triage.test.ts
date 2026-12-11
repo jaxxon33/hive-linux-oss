@@ -5,6 +5,11 @@ import {
   isFresh,
   isLive,
   nextThread,
+  deckQueue,
+  deckResolve,
+  deckDrop,
+  deckPlace,
+  deckEndLabel,
   sortChannels,
   threadBadge,
   threadStatusLine,
@@ -190,5 +195,62 @@ describe('canWake', () => {
     expect(canWake(null)).toBe(true)
     expect(canWake('needs_you')).toBe(false)
     expect(canWake('in_flight')).toBe(false)
+  })
+})
+
+
+describe('deck queue', () => {
+  const home = { kind: 'home' as const }
+  const ask = thread({ rootId: 'ask', reportKind: 'question' })
+  const plain = thread({ rootId: 'plain' })
+  const done = thread({ rootId: 'done', reportKind: 'done' })
+  const flight = thread({ rootId: 'flight', status: 'in_flight' })
+  const other = thread({ rootId: 'other', channelId: 'c2', reportKind: 'question' })
+  const threads = [done, plain, flight, other, ask]
+
+  it('orders asks, other needs, then done reports, for home and one project', () => {
+    expect(deckQueue(threads, home).rootIds).toEqual(['other', 'ask', 'plain', 'done'])
+    expect(deckQueue(threads, { kind: 'project', channelId: 'c1' }).rootIds).toEqual(['ask', 'plain', 'done'])
+    expect(deckQueue(threads, { kind: 'project', channelId: 'c2' }).rootIds).toEqual(['other'])
+    expect(nextThread(payload(threads), null)?.rootId).toBe('other')
+  })
+
+  it('skips once through the queue and does not wrap', () => {
+    let q = deckQueue(threads, home)
+    const seen: string[] = []
+    for (let i = 0; i < 8; i++) {
+      const place = deckPlace(q, threads, home)
+      if (place.kind === 'end') break
+      seen.push(place.rootId)
+      q = deckDrop(q, threads, home, place.rootId)
+    }
+    expect(seen).toEqual(['other', 'ask', 'plain', 'done'])
+    expect(deckPlace(q, threads, home)).toEqual({ kind: 'end', end: { kind: 'pending', count: 4 } })
+    expect(deckEndLabel({ kind: 'pending', count: 4 })).toBe('End of review, 4 left pending')
+  })
+
+  it('skips a card that left needs-you when reached, without skipping the next one', () => {
+    const live = threads.map((t) => (t.rootId === 'plain' ? { ...t, status: 'settled' as const } : t))
+    let q = deckQueue(threads, home)
+    expect(deckPlace(q, live, home)).toEqual({ kind: 'card', rootId: 'other' })
+    q = deckDrop(q, live, home, 'other')
+    expect(deckPlace(q, live, home)).toEqual({ kind: 'card', rootId: 'ask' })
+    q = deckDrop(q, live, home, 'ask')
+    expect(deckPlace(q, live, home)).toEqual({ kind: 'card', rootId: 'done' })
+  })
+
+  it('does not drop the following card when the snoozed card has already left needs-you', () => {
+    const live = threads.map((t) => (t.rootId === 'other' ? { ...t, status: 'snoozed' as const } : t))
+    const q = deckDrop(deckQueue(threads, home), live, home, 'other')
+    expect(deckPlace(q, live, home)).toEqual({ kind: 'card', rootId: 'ask' })
+  })
+
+  it('ends all clear only when nothing in that scope still needs you', () => {
+    const live = threads.map((t) => (t.channelId === 'c1' ? { ...t, status: 'snoozed' as const } : t))
+    const project = { kind: 'project' as const, channelId: 'c1' }
+    const q = deckResolve(deckQueue(threads, project), live, project)
+    expect(deckPlace(q, live, project)).toEqual({ kind: 'end', end: { kind: 'all-clear' } })
+    expect(deckEndLabel({ kind: 'all-clear' })).toBe('All clear')
+    expect(deckPlace(deckQueue(threads, home), live, home)).toEqual({ kind: 'card', rootId: 'other' })
   })
 })
