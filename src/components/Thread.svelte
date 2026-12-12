@@ -19,7 +19,7 @@
   import type { Member, ThreadEvent, ThreadRead } from '../lib/types'
   import { isOwner, itemKey, latestReply, threadItems, type ProgressCard as ProgressCardData } from '../lib/progress'
   import { approvalAction, approvalReply, latestApprovalIds, type ApprovalDecision } from '../lib/approvals'
-  import { offersQuickReply, quickReplies, quickReplyAnswered, quickReplyText, type QuickReply } from '../lib/quick-replies'
+  import { answersOnTap, choiceQuestions, choiceReplyText, choiceSummary, choicesComplete, offersQuickReply, quickReplyAnswered, togglePick, type ChoiceQuestion } from '../lib/quick-replies'
   import Reactions from './Reactions.svelte'
   import type { ReactionSnapshot } from '../lib/tools'
   import AgentTile from './AgentTile.svelte'
@@ -51,12 +51,14 @@
   })
   let busy = $state(false)
   let acceptError = $state<string | null>(null)
-  type QuickSelection = { event: ThreadEvent; reply: QuickReply; owner: string; channelId: string; rootId: string }
+  type QuickSelection = { event: ThreadEvent; text: string; summary: string; owner: string; channelId: string; rootId: string }
   let quickPending = $state.raw<QuickSelection | null>(null)
   let quickSending = $state(false)
   let quickDelivered = $state<Record<string, boolean>>({})
   let quickFailures = $state<Record<string, { selection: QuickSelection; message: string }>>({})
   let quickTimer: ReturnType<typeof setTimeout> | undefined
+  // Picks per message, one list per question, until Send (or a single tap).
+  let quickPicks = $state<Record<string, string[][]>>({})
 
   let progress = new ThreadReadingProgress()
   let reachedTick = $state(0)
@@ -302,11 +304,19 @@
     return !!quickDelivered[event.id] || quickReplyAnswered(event, events, owner)
   }
 
-  function chooseQuickReply(event: ThreadEvent, reply: QuickReply) {
+  function sendChoices(event: ThreadEvent, questions: ChoiceQuestion[], picks: string[][]) {
     const owner = quickOwner(event)
-    if (thread && owner && !answered(event, owner)) {
-      scheduleQuickReply({ event, reply, owner, channelId: thread.channelId, rootId })
+    if (thread && owner && !answered(event, owner) && choicesComplete(questions, picks)) {
+      scheduleQuickReply({ event, text: choiceReplyText(event.label, questions, picks),
+        summary: choiceSummary(questions, picks), owner, channelId: thread.channelId, rootId })
     }
+  }
+
+  function pickChoice(event: ThreadEvent, questions: ChoiceQuestion[], index: number, option: string) {
+    if (answersOnTap(questions)) return sendChoices(event, questions, [[option]])
+    const picks = questions.map((_, i) => quickPicks[event.id]?.[i] ?? [])
+    picks[index] = togglePick(questions[index], picks[index], option)
+    quickPicks[event.id] = picks
   }
 
   function scheduleQuickReply(selection: QuickSelection) {
@@ -326,7 +336,7 @@
   }
 
   async function sendQuickReply(selection: QuickSelection) {
-    const { event, reply, owner, channelId } = selection
+    const { event, owner, channelId } = selection
     if (!event.pubkey || rootId !== selection.rootId || thread?.channelId !== channelId) return
     quickSending = true
     delete quickFailures[event.id]
@@ -337,7 +347,7 @@
         throw new Error('This question could not be verified.')
       }
       if (!quickReplyAnswered(event, latest.events, owner)) {
-        await api.sendMessage(channelId, selection.rootId, quickReplyText(event.label, reply), [event.pubkey], event.id)
+        await api.sendMessage(channelId, selection.rootId, selection.text, [event.pubkey], event.id)
       }
       quickDelivered[event.id] = true
       await hive.refresh()
@@ -379,7 +389,7 @@
   </div>
   {#if quickPending}
     <div class="row" role="status" data-testid="quick-reply-pending">
-      <span>Sending {quickPending.reply} to {quickPending.event.label}…</span>
+      <span>Sending {quickPending.summary} to {quickPending.event.label}…</span>
       <button class="btn" onclick={undoQuickReply}>Undo</button>
     </div>
   {/if}
@@ -404,15 +414,37 @@
               <div class="buttons">
                 <span class="error" role="alert">{quickFailures[event.id].message}</span>
                 <button class="btn" disabled={!!quickPending || quickSending}
-                  onclick={() => scheduleQuickReply(quickFailures[event.id].selection)}>Retry {quickFailures[event.id].selection.reply}</button>
+                  onclick={() => scheduleQuickReply(quickFailures[event.id].selection)}>Retry {quickFailures[event.id].selection.summary}</button>
                 <button class="btn" disabled={!!quickPending || quickSending} onclick={() => delete quickFailures[event.id]}>Choose again</button>
               </div>
             {:else}
-              <div class="buttons" data-testid="quick-replies-{event.id}">
-                {#each quickReplies as reply}
-                  <button class="btn" aria-label={`${reply} to ${event.label}`} disabled={!!quickPending || quickSending}
-                    onclick={() => chooseQuickReply(event, reply)}>{reply}</button>
+              {@const questions = choiceQuestions(event.content)}
+              {@const picks = questions.map((_, i) => quickPicks[event.id]?.[i] ?? [])}
+              <div data-testid="quick-replies-{event.id}">
+                {#each questions as question, index}
+                  <div role="group" aria-label={question.prompt ?? `Question ${index + 1}`}>
+                    {#if (questions.length > 1 && question.prompt) || question.multiple}
+                      <div class="muted small">{[questions.length > 1 ? question.prompt : null, question.multiple ? 'All that apply' : null].filter(Boolean).join(' · ')}</div>
+                    {/if}
+                    <div class="buttons" style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0">
+                      {#each question.options as option}
+                        {#if answersOnTap(questions)}
+                          <button class="btn" aria-label={`${option} to ${event.label}`} disabled={!!quickPending || quickSending}
+                            onclick={() => pickChoice(event, questions, index, option)}>{option}</button>
+                        {:else}
+                          <button class="btn" class:primary={picks[index].includes(option)} aria-pressed={picks[index].includes(option)}
+                            disabled={!!quickPending || quickSending}
+                            onclick={() => pickChoice(event, questions, index, option)}>{question.multiple && picks[index].includes(option) ? '✓ ' : ''}{option}</button>
+                        {/if}
+                      {/each}
+                    </div>
+                  </div>
                 {/each}
+                {#if !answersOnTap(questions)}
+                  <button class="btn primary" data-testid="quick-reply-send-{event.id}" aria-label={`Send answers to ${event.label}`}
+                    disabled={!!quickPending || quickSending || !choicesComplete(questions, picks)}
+                    onclick={() => sendChoices(event, questions, picks)}>Send</button>
+                {/if}
               </div>
             {/if}
           {/if}
