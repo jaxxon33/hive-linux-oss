@@ -23,7 +23,13 @@
   let requestGen = 0
 
   // Ready to type as soon as Search opens (Paul, 2026-10-17).
-  onMount(() => field?.focus())
+  onMount(() => {
+    field?.focus()
+    return () => {
+      clearTimeout(timer)
+      ++requestGen
+    }
+  })
 
   const trimmed = $derived(query.trim())
   // Home: one newest matching message per thread, newest thread first (Apple parity).
@@ -34,21 +40,20 @@
 
   function schedule() {
     clearTimeout(timer)
-    const current = query
-    timer = setTimeout(() => void run(current), 250)
-  }
-
-  async function run(current: string) {
-    const text = current.trim()
     const gen = ++requestGen
+    const text = query.trim()
+    hits = []
+    error = null
     if (text.length < 2) {
-      hits = []
       searching = false
-      error = null
       return
     }
     searching = true
-    error = null
+    timer = setTimeout(() => void run(text, gen), 250)
+  }
+
+  async function run(text: string, gen: number) {
+    if (gen !== requestGen) return
     try {
       const found = await api.search(text, rootId)
       if (gen !== requestGen) return // a newer query superseded this one

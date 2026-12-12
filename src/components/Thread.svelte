@@ -62,11 +62,13 @@
   let progress = new ThreadReadingProgress()
   let reachedTick = $state(0)
   let loadedRoot = ''
+  let loadedKey = ''
   /** The thread that has already scrolled to its opening position. */
   let openedRoot = ''
   let highlightId = $state<string | null>(null)
   // Set when "Jump to latest" should scroll to the newest once its page loads.
   let pendingJump = $state(false)
+  let jumpReloadTick = $state(0)
 
   const compact = $derived(width < 860)
 
@@ -75,13 +77,19 @@
     const root = rootId
     const focus = hive.focusRequest?.rootId === root ? hive.focusRequest.eventId : null
     void thread?.lastId
+    void jumpReloadTick
+    const loadKey = `${root}|${focus ?? ''}`
     let cancelled = false
     untrack(() => {
       if (loadedRoot !== root) {
         undoQuickReply()
+        pendingJump = false
+        loadedRoot = root
+      }
+      if (loadedKey !== loadKey) {
         read = null
         progress = new ThreadReadingProgress()
-        loadedRoot = root
+        loadedKey = loadKey
         reachedTick++
       }
       loadError = null
@@ -93,12 +101,20 @@
         if (cancelled) return
         read = r
         if (pendingJump) {
+          if (r.events.length === 0 || focus !== null || r.anchored === true) return
           pendingJump = false
-          void tick().then(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }))
+          openedRoot = loadedRoot
+          void tick().then(() => {
+            scroller?.scrollTo({ top: scroller.scrollHeight })
+            measure()
+          })
         }
       })
       .catch((e) => {
-        if (!cancelled) loadError = errorMessage(e)
+        if (!cancelled) {
+          pendingJump = false
+          loadError = errorMessage(e)
+        }
       })
     return () => {
       cancelled = true
@@ -152,7 +168,7 @@
     const furthest = progress.furthest(ids)
     // A search hit (focused or server-anchored) parks the viewport on an old
     // region; do not let it move the bookmark, including mid-reload.
-    const focused = highlightId !== null || read?.anchored === true
+    const focused = highlightId !== null || read?.anchored === true || pendingJump
     if (openedRoot === loadedRoot && read && furthest && !focused) saveLastRead(loadedRoot, ids, furthest)
   }
 
@@ -200,22 +216,33 @@
     return newerBelowFor(progress, thread.lastId, events.map((e) => e.id), loadError !== null)
   })
   const settle = $derived(settleState(newerBelow))
-  const showJump = $derived.by(() => { void reachedTick; return offerJumpToLatest(newerBelow, highlightId !== null) })
+  const showJump = $derived.by(() => {
+    void reachedTick
+    if (!thread || !read || loadError !== null || pendingJump) return false
+    return offerJumpToLatest(newerBelow, highlightId !== null || read.anchored === true)
+  })
   // Jump to latest leaves the search-hit view and scrolls to the newest message;
   // Settle stays locked until the reader has actually seen it (settleState/newerBelow).
   function jumpToLatest() {
-    // If the newest page is already loaded (e.g. no focus was active), scrolling
-    // the current view is enough. Otherwise drop the search-hit focus so the
-    // un-anchored newest page reloads and its load handler scrolls to the bottom.
+    // If the newest page is already loaded (e.g. no focus or anchor active),
+    // scrolling the current view is enough. Otherwise drop the search-hit focus
+    // so the un-anchored newest page reloads and scrolls to the bottom on arrival.
     // Either way Settle stays locked until the reader has actually reached the
     // newest message (measure()/settleState).
-    if (read && !highlightId) {
-      void tick().then(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }))
+    if (read && !highlightId && !read.anchored) {
+      void tick().then(() => {
+        scroller?.scrollTo({ top: scroller.scrollHeight })
+        measure()
+      })
       return
     }
     pendingJump = true
     highlightId = null
-    if (hive.focusRequest?.rootId === rootId) hive.focusRequest = null
+    if (hive.focusRequest?.rootId === rootId) {
+      hive.focusRequest = null
+    } else {
+      jumpReloadTick++
+    }
   }
   // The owner's display name, from the project's members or the owner's own posts.
   const ownerName = $derived.by(() => {
