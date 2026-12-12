@@ -82,6 +82,7 @@ pub fn run() {
             commands::api_routines,
             commands::routine_save,
             commands::routine_delete,
+            commands::routine_from_card,
             commands::api_thread,
             commands::api_search,
             commands::api_usage,

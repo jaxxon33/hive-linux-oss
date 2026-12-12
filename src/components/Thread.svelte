@@ -20,6 +20,7 @@
   import { isOwner, itemKey, latestReply, threadItems, type ProgressCard as ProgressCardData } from '../lib/progress'
   import { approvalAction, approvalReply, latestApprovalIds, type ApprovalDecision } from '../lib/approvals'
   import { answersOnTap, choiceQuestions, choiceReplyText, choiceSummary, choicesComplete, offersQuickReply, quickReplyAnswered, togglePick, type ChoiceQuestion } from '../lib/quick-replies'
+  import { parseProposal, proposalDraft, proposalProblem, proposalRoutineId, receiptNote, type RoutineProposal } from '../lib/routineProposal'
   import Reactions from './Reactions.svelte'
   import type { ReactionSnapshot } from '../lib/tools'
   import AgentTile from './AgentTile.svelte'
@@ -289,7 +290,13 @@
     if (!action) return
     const recipient = last.pubkey
     if (!recipient) throw new Error('Cannot identify the agent to notify.')
-    await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
+    const proposal = decision === 'approved' ? parseProposal(last.content) : null
+    if (proposal) {
+      // The routine first, then the reply with its receipt, in one Rust call on one connection.
+      await createProposedRoutine(proposal, card.agent, action, last.id, recipient, thread.channelId, thread.rootId)
+    } else {
+      await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
+    }
     await hive.refresh()
   }
 
@@ -356,6 +363,29 @@
     } finally {
       quickSending = false
     }
+  }
+
+  // Routines from chat (2026-11-23): sign the agent's proposed routine with the
+  // owner key, the same draft the Jobs form saves. The id comes from the request
+  // event; Rust looks it up exactly and writes at most once, so a retry or a
+  // second device never overwrites a later edit, pause or delete. The server is
+  // read first and every step is refused if it changes underneath.
+  async function createProposedRoutine(proposal: RoutineProposal, agentLabel: string, action: string, requestId: string,
+    author: string, channelId: string, rootId: string) {
+    const server = await api.getServer()
+    const config = await api.chatConfig()
+    const problem = proposalProblem(proposal, author, config.ownerPubkey)
+    if (problem) throw new Error(problem)
+    const id = proposalRoutineId(requestId)
+    if (!id) throw new Error('Cannot identify this request.')
+    // Agents only, in this project: a person's reply must never mark a run Answered.
+    const member = (await api.members(channelId)).find((m) => m.pubkey.toLowerCase() === proposal.agentPubkey && m.label)
+    if (!member) throw new Error("This agent isn't in this project.")
+    let directory = new Set<string>()
+    try { directory = new Set((await api.agents()).map((a) => a.pubkey.toLowerCase())) } catch { /* bot role still counts */ }
+    if (member.role !== 'bot' && !directory.has(proposal.agentPubkey)) throw new Error('Only an agent can propose a routine.')
+    const content = approvalReply(agentLabel, 'approved', action, receiptNote(id))
+    await api.routineFromCard(server, proposalDraft(proposal, id, channelId, member.title), channelId, rootId, content, [author], requestId)
   }
 
   onMount(() => {

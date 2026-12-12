@@ -383,6 +383,32 @@ pub async fn routine_save(core: Ctx<'_>, draft: crate::routines::RoutineDraft) -
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn routine_from_card(
+    core: Ctx<'_>,
+    expected_server: String,
+    draft: crate::routines::RoutineDraft,
+    channel_id: String,
+    root_id: Option<String>,
+    content: String,
+    recipients: Vec<String>,
+    request_id: String,
+) -> Result<SendOutcome> {
+    // Held for the lookup, the write and the reply: a server switch waits.
+    let _connection = core.connection_gate.read().await;
+    core.routine_from_card(
+        &expected_server,
+        draft,
+        &channel_id,
+        root_id.as_deref(),
+        &content,
+        &recipients,
+        &request_id,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn routine_delete(core: Ctx<'_>, id: String) -> Result<()> {
     let _connection = core.connection_gate.read().await;
     core.routine_delete(&id).await

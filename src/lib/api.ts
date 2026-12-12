@@ -149,6 +149,11 @@ export const api = {
   routines: () => call<Routine[] | null>('api_routines'),
   routineSave: (draft: RoutineDraft) => call<void>('routine_save', { draft }),
   routineDelete: (id: string) => call<void>('routine_delete', { id }),
+  /** Routines from chat: exact lookup, at most one create, then the Approved reply, on one connection. */
+  routineFromCard: (expectedServer: string, draft: RoutineDraft, channelId: string, rootId: string | null, content: string,
+    recipients: string[], requestId: string) =>
+    call<{ status: 'sent' | 'already_delivered'; eventId: string }>('routine_from_card',
+      { expectedServer, draft, channelId, rootId, content, recipients, requestId }),
   jobEnabled: (id: string, enabled: boolean) => call<{ok: boolean; id: string; enabled: boolean}>('job_enabled', { id, enabled }),
   desktopStatus: () => call<DesktopHttp>('desktop_status'),
   desktopFrame: () => call<DesktopFrame>('desktop_frame'),
