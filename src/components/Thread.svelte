@@ -5,6 +5,7 @@
     ThreadReadingProgress,
     loadLastRead,
     newerBelowFor,
+    offerJumpToLatest,
     openPosition,
     saveLastRead,
     settleItem,
@@ -64,6 +65,8 @@
   /** The thread that has already scrolled to its opening position. */
   let openedRoot = ''
   let highlightId = $state<string | null>(null)
+  // Set when "Jump to latest" should scroll to the newest once its page loads.
+  let pendingJump = $state(false)
 
   const compact = $derived(width < 860)
 
@@ -87,7 +90,12 @@
     const pending = focus ? api.thread(root, focus) : api.thread(root)
     pending
       .then((r) => {
-        if (!cancelled) read = r
+        if (cancelled) return
+        read = r
+        if (pendingJump) {
+          pendingJump = false
+          void tick().then(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }))
+        }
       })
       .catch((e) => {
         if (!cancelled) loadError = errorMessage(e)
@@ -142,7 +150,8 @@
     // Messages seen before the opening scroll would otherwise count as read.
     const ids = events.map((e) => e.id)
     const furthest = progress.furthest(ids)
-    if (openedRoot === loadedRoot && read && furthest) saveLastRead(loadedRoot, ids, furthest)
+    // A search hit parks the viewport on an old region; do not let it move the place.
+    if (openedRoot === loadedRoot && read && furthest && !highlightId) saveLastRead(loadedRoot, ids, furthest)
   }
 
   // Open at the first unread message; later refreshes keep the reader where it is.
@@ -189,6 +198,17 @@
     return newerBelowFor(progress, thread.lastId, events.map((e) => e.id), loadError !== null)
   })
   const settle = $derived(settleState(newerBelow))
+  const showJump = $derived.by(() => { void reachedTick; return offerJumpToLatest(newerBelow, highlightId !== null) })
+  // Jump to latest leaves the search-hit view and scrolls to the newest message;
+  // Settle stays locked until the reader has actually seen it (settleState/newerBelow).
+  function jumpToLatest() {
+    pendingJump = true
+    // Drop the search-hit focus so the un-anchored newest page reloads; the load
+    // handler then scrolls to the bottom. Settle stays locked until the reader has
+    // actually reached the newest message (settleState/newerBelow).
+    highlightId = null
+    if (hive.focusRequest?.rootId === rootId) hive.focusRequest = null
+  }
   // The owner's display name, from the project's members or the owner's own posts.
   const ownerName = $derived.by(() => {
     const owner = read?.ownerPubkey
@@ -447,6 +467,9 @@
           </div>
         {:else}
           <div class="buttons relative">
+            {#if showJump}
+              <button class="btn" data-testid="jump-to-latest" onclick={jumpToLatest}>Jump to latest</button>
+            {/if}
             {#if thread.status !== 'settled'}
               <button class="btn primary" data-testid="settle" disabled={!settle.canSettle || busy} onclick={doSettle}>
                 Settle

@@ -3,6 +3,7 @@ import {
   ThreadReadingProgress,
   loadLastRead,
   newerBelowFor,
+  offerJumpToLatest,
   openPosition,
   saveLastRead,
   settleItem,
@@ -80,6 +81,19 @@ describe('Settle rule', () => {
   })
 })
 
+describe('offerJumpToLatest', () => {
+  it('offers the jump when messages sit below the furthest reached', () => {
+    expect(offerJumpToLatest(3, false)).toBe(true)
+    expect(offerJumpToLatest(1, false)).toBe(true)
+    // A search-hit window shows the jump even though its newest is off-screen.
+    expect(offerJumpToLatest(null, true)).toBe(true)
+  })
+  it('hides the jump at the newest message and while loading', () => {
+    expect(offerJumpToLatest(0, false)).toBe(false)
+    expect(offerJumpToLatest(null, false)).toBe(false)
+  })
+})
+
 describe('openPosition', () => {
   const thread = ['root', 'a', 'paul', 'b', 'c']
   it('has nowhere to open in an empty thread', () => {
@@ -106,6 +120,19 @@ describe('last read message', () => {
     getItem: (k: string) => values.get(k) ?? null,
     setItem: (k: string, v: string) => void values.set(k, v),
   } as Storage
+  it('does not move back when a search-hit window excludes the saved message', () => {
+    // Paul read through 450 of 501 (bookmark at d450). He opens a hit in an old
+    // window [e1,e2,e3] that does not contain the saved message; its newest
+    // visible is e3 (older). The bookmark must stay at d450 so a normal reopen
+    // still lands on the first unread, d451.
+    const long = ['d450', 'd451']
+    saveLastRead('hit-thread', long, 'd450')
+    expect(loadLastRead('hit-thread')).toBe('d450')
+    const win = ['e1', 'e2', 'e3'] // anchored page around an old hit; no d450
+    saveLastRead('hit-thread', win, 'e3')
+    expect(loadLastRead('hit-thread')).toBe('d450')
+    expect(openPosition(long, loadLastRead('hit-thread'), new Set())).toBe('d451')
+  })
   it('is kept per thread and only moves forward', () => {
     expect(loadLastRead('one')).toBeNull()
     saveLastRead('one', thread(), 'b')

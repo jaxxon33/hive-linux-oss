@@ -54,6 +54,20 @@ export function settleState(newerBelow: number | null): SettleState {
   return { canSettle: false, hint: newerBelow === null ? 'Loading messages…' : `${newerBelow} newer below` }
 }
 
+/**
+ * Paul's ask (2026-12-12): when a thread is opened on an older search hit (or
+ * anywhere the newest message is not yet in view), offer "Jump to latest".
+ * Show it only once the thread has loaded and there are messages below the
+ * furthest one reached; the reader must still scroll to the newest to unlock
+ * Settle (settleState), so the button never bypasses the reading rule.
+ */
+export function offerJumpToLatest(newerBelow: number | null, focused: boolean): boolean {
+  // A search hit parks the viewport on an old region whose window may not even
+  // include the newest message, so the reader is never at the newest.
+  if (focused) return true
+  return newerBelow !== null && newerBelow > 0
+}
+
 /** newerBelow as ThreadView computes it: needs the thread's last event loaded. */
 export function newerBelowFor(
   progress: ThreadReadingProgress,
@@ -106,6 +120,12 @@ export function saveLastRead(rootId: string, eventIds: string[], furthest: strin
   const store = storage()
   if (!store) return
   const saved = store.getItem(lastReadKey(rootId))
-  if (saved !== null && eventIds.includes(saved) && eventIds.indexOf(saved) >= eventIds.indexOf(furthest)) return
+  // The bookmark only moves forward. When this page is a search-hit window that
+  // does not contain the saved message, positions are not comparable across
+  // pages, so keep the saved one rather than moving back to an older region.
+  if (saved !== null) {
+    if (!eventIds.includes(saved)) return
+    if (eventIds.indexOf(saved) >= eventIds.indexOf(furthest)) return
+  }
   store.setItem(lastReadKey(rootId), furthest)
 }

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { api as serverApi, errorMessage } from '../lib/api'
   import { relative } from '../lib/dates'
-  import { groupSearchHits } from '../lib/search'
+  import { groupSearchHits, newestPerThread } from '../lib/search'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
@@ -23,7 +23,11 @@
   onMount(() => field?.focus())
 
   const trimmed = $derived(query.trim())
-  const groups = $derived(groupSearchHits(hits, rootId !== null))
+  // Home: one newest matching message per thread, newest thread first (Apple parity).
+  // A thread search keeps every in-thread hit.
+  const inThread = $derived(rootId !== null)
+  const groups = $derived(groupSearchHits(hits, inThread))
+  const flat = $derived(inThread ? [] : newestPerThread(hits))
 
   function schedule() {
     clearTimeout(timer)
@@ -49,6 +53,7 @@
     } catch (e) {
       if (query !== current) return
       error = errorMessage(e)
+      hits = []
       searching = false
     }
   }
@@ -73,15 +78,24 @@
   {:else if hits.length === 0}
     <div class="muted">No matches.</div>
   {/if}
-  {#each groups as group (group.name)}
-    <section class="search-group">
-      <h3 class="muted small">{group.name}</h3>
-      {#each group.hits as hit (hit.eventId)}
-        <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
-          <span class="muted small">{hit.label} · {relative(hit.createdAt, hive.now)}</span>
-          <span>{hit.snippet}</span>
-        </button>
-      {/each}
-    </section>
-  {/each}
+  {#if !inThread}
+    {#each flat as hit (hit.eventId)}
+      <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+        <span class="muted small">#{hit.channelName} · {hit.label} · {relative(hit.createdAt, hive.now)}</span>
+        <span>{hit.snippet}</span>
+      </button>
+    {/each}
+  {:else}
+    {#each groups as group (group.name)}
+      <section class="search-group">
+        <h3 class="muted small">{group.name}</h3>
+        {#each group.hits as hit (hit.eventId)}
+          <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+            <span class="muted small">{hit.label} · {relative(hit.createdAt, hive.now)}</span>
+            <span>{hit.snippet}</span>
+          </button>
+        {/each}
+      </section>
+    {/each}
+  {/if}
 </Modal>
