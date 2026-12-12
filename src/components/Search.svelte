@@ -18,6 +18,9 @@
   let error = $state<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let field: HTMLInputElement | undefined = $state()
+  // A monotonically increasing token so a late reply to an earlier query cannot
+  // overwrite a newer one (e.g. typing alpha, then beta, then alpha again).
+  let requestGen = 0
 
   // Ready to type as soon as Search opens (Paul, 2026-10-17).
   onMount(() => field?.focus())
@@ -37,6 +40,7 @@
 
   async function run(current: string) {
     const text = current.trim()
+    const gen = ++requestGen
     if (text.length < 2) {
       hits = []
       searching = false
@@ -47,11 +51,11 @@
     error = null
     try {
       const found = await api.search(text, rootId)
-      if (query !== current) return
+      if (gen !== requestGen) return // a newer query superseded this one
       hits = found.items
       searching = false
     } catch (e) {
-      if (query !== current) return
+      if (gen !== requestGen) return
       error = errorMessage(e)
       hits = []
       searching = false
@@ -78,6 +82,7 @@
   {:else if hits.length === 0}
     <div class="muted">No matches.</div>
   {/if}
+  {#if !searching}
   {#if !inThread}
     {#each flat as hit (hit.eventId)}
       <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
@@ -97,5 +102,6 @@
         {/each}
       </section>
     {/each}
+  {/if}
   {/if}
 </Modal>

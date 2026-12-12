@@ -22,7 +22,7 @@ export function groupSearchHits(
 }
 
 /**
- * Paul (2026-11-10): app-wide search shows the most recent thread first, one row
+ * App-wide search shows the most recent thread first, one row
  * per thread (its newest matching message) — not grouped by channel. Ties keep
  * the server's order. (Port of SearchHit.newestPerThread on Apple.)
  */

@@ -55,11 +55,12 @@ export function settleState(newerBelow: number | null): SettleState {
 }
 
 /**
- * Paul's ask (2026-12-12): when a thread is opened on an older search hit (or
- * anywhere the newest message is not yet in view), offer "Jump to latest".
- * Show it only once the thread has loaded and there are messages below the
- * furthest one reached; the reader must still scroll to the newest to unlock
- * Settle (settleState), so the button never bypasses the reading rule.
+ * When a thread is opened on an older search hit (or anywhere the newest
+ * message is not yet in view), offer "Jump to latest". Show it once the thread
+ * has loaded and there are messages below the furthest one reached, or while a
+ * search-hit (focused/anchored) window parks the view on an old region; the
+ * reader must still reach the newest to unlock Settle (settleState), so the
+ * button never bypasses the reading rule.
  */
 export function offerJumpToLatest(newerBelow: number | null, focused: boolean): boolean {
   // A search hit parks the viewport on an old region whose window may not even
@@ -116,16 +117,14 @@ export function loadLastRead(rootId: string): string | null {
 }
 
 /** Only moves forward, so reopening at an older position never loses progress. */
-export function saveLastRead(rootId: string, eventIds: string[], furthest: string): void {
+export function saveLastRead(rootId: string, eventIds: string[], furthest: string, focused = false): void {
   const store = storage()
-  if (!store) return
+  if (!store || focused) return
   const saved = store.getItem(lastReadKey(rootId))
-  // The bookmark only moves forward. When this page is a search-hit window that
-  // does not contain the saved message, positions are not comparable across
-  // pages, so keep the saved one rather than moving back to an older region.
-  if (saved !== null) {
-    if (!eventIds.includes(saved)) return
-    if (eventIds.indexOf(saved) >= eventIds.indexOf(furthest)) return
-  }
+  // Move the bookmark only within a page that can still compare both ends:
+  // block an equal-or-backward move, and let a normal page advance freely when
+  // the saved message has scrolled off the top (so a reopen still lands on the
+  // first unread, not the newest). The caller suppresses focused/anchored windows.
+  if (saved !== null && eventIds.includes(saved) && eventIds.indexOf(saved) >= eventIds.indexOf(furthest)) return
   store.setItem(lastReadKey(rootId), furthest)
 }

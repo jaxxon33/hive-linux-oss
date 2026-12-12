@@ -150,8 +150,10 @@
     // Messages seen before the opening scroll would otherwise count as read.
     const ids = events.map((e) => e.id)
     const furthest = progress.furthest(ids)
-    // A search hit parks the viewport on an old region; do not let it move the place.
-    if (openedRoot === loadedRoot && read && furthest && !highlightId) saveLastRead(loadedRoot, ids, furthest)
+    // A search hit (focused or server-anchored) parks the viewport on an old
+    // region; do not let it move the bookmark, including mid-reload.
+    const focused = highlightId !== null || read?.anchored === true
+    if (openedRoot === loadedRoot && read && furthest && !focused) saveLastRead(loadedRoot, ids, furthest)
   }
 
   // Open at the first unread message; later refreshes keep the reader where it is.
@@ -202,10 +204,16 @@
   // Jump to latest leaves the search-hit view and scrolls to the newest message;
   // Settle stays locked until the reader has actually seen it (settleState/newerBelow).
   function jumpToLatest() {
+    // If the newest page is already loaded (e.g. no focus was active), scrolling
+    // the current view is enough. Otherwise drop the search-hit focus so the
+    // un-anchored newest page reloads and its load handler scrolls to the bottom.
+    // Either way Settle stays locked until the reader has actually reached the
+    // newest message (measure()/settleState).
+    if (read && !highlightId) {
+      void tick().then(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }))
+      return
+    }
     pendingJump = true
-    // Drop the search-hit focus so the un-anchored newest page reloads; the load
-    // handler then scrolls to the bottom. Settle stays locked until the reader has
-    // actually reached the newest message (settleState/newerBelow).
     highlightId = null
     if (hive.focusRequest?.rootId === rootId) hive.focusRequest = null
   }
@@ -461,15 +469,17 @@
           {/if}
         {/if}
 
+        {#if showJump}
+          <div class="buttons relative">
+            <button class="btn" data-testid="jump-to-latest" onclick={jumpToLatest}>Jump to latest</button>
+          </div>
+        {/if}
         {#if !hive.canTriage}
           <div class="small muted">
             {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
           </div>
         {:else}
           <div class="buttons relative">
-            {#if showJump}
-              <button class="btn" data-testid="jump-to-latest" onclick={jumpToLatest}>Jump to latest</button>
-            {/if}
             {#if thread.status !== 'settled'}
               <button class="btn primary" data-testid="settle" disabled={!settle.canSettle || busy} onclick={doSettle}>
                 Settle
