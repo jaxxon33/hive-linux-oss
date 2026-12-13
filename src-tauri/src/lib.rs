@@ -85,6 +85,7 @@ pub fn run() {
             commands::api_thread,
             commands::api_search,
             commands::api_usage,
+            commands::api_agent_tiles,
             commands::api_working,
             commands::api_changes,
             commands::api_gx10,

@@ -1,8 +1,13 @@
 /** Agents Paul sends to most come first, then A–Z (Paul, 2026-10-09;
- *  hive-apple RecipientOrder). Counts are kept on this device. */
+ *  hive-apple RecipientOrder). The server's counts cover every device and
+ *  thread replies; this device's counts are the fallback for older servers. */
 export const RECIPIENT_USE_KEY = 'hive2.recipientUse'
 
 type Uses = Record<string, number>
+
+export function recipientCounts(server: Uses | null | undefined, storage: Pick<Storage, 'getItem'> | null = safeStorage()): Uses {
+  return server && Object.keys(server).length > 0 ? server : recipientUses(storage)
+}
 
 export function recipientUses(storage: Pick<Storage, 'getItem'> | null = safeStorage()): Uses {
   try {

@@ -1,9 +1,10 @@
 import { isWorking, type WorkingActivity } from './working'
 import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
-import type { ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
+import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
 import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannels, threadsIn, type DeckQueue, type HiveFilter } from './triage'
 import { gx10Known, usageEnabled } from './usage'
+import { quotaFor, tileRing } from './agent-ring'
 import { whileVisible } from './visibility'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 
@@ -59,6 +60,11 @@ class Hive {
   error = $state<string | null>(null)
   workingActivity = $state<WorkingActivity | null>(null)
   private activityGeneration = 0
+  /** The quota ring for an agent's tile, or null when it has none. */
+  agentRing(pubkey: string) {
+    return tileRing(quotaFor(this.agentTiles?.agents, pubkey), this.now)
+  }
+
   working(match: { channelId?: string; rootId?: string; pubkey?: string }) {
     return isWorking(this.workingActivity, this.now, match)
   }
@@ -92,6 +98,8 @@ class Hive {
   usage = $state<UsagePayload | null>(null)
   /** This server advertises a quota feed; otherwise quotas stay hidden and unpolled. */
   usageOn = $state(false)
+  /** Pool readings and use counts for agent tiles; null on older servers. */
+  agentTiles = $state<AgentTilesPayload | null>(null)
   gx10 = $state<Gx10Activity | null>(null)
   /** This server has ever sent a GPU sample; otherwise the GPU row is hidden. */
   hasGx10 = $state(false)
@@ -312,6 +320,7 @@ class Hive {
     clearInbox(localStorage)
     this.usage = null
     this.usageOn = false
+    this.agentTiles = null
     this.gx10 = null
     this.hasGx10 = false
     this.backend = null
@@ -339,14 +348,16 @@ class Hive {
     // Telemetry failures must not stop projects or threads from loading.
     const epoch = this.connectionEpoch
     const quotas = usageEnabled(await this.chatConfig())
-    const [usage, gx10, backend] = await Promise.all([
+    const [usage, agentTiles, gx10, backend] = await Promise.all([
       quotas ? api.usage().catch(() => null) : null,
+      api.agentTiles().catch(() => null),
       api.gx10().catch(() => null),
       api.version().catch(() => null),
     ])
     if (epoch !== this.connectionEpoch || this.switching) return
     this.usageOn = quotas
     this.usage = usage
+    this.agentTiles = agentTiles
     this.gx10 = gx10
     this.hasGx10 = gx10Known(localStorage, this.server, gx10)
     if (backend) this.backend = backend

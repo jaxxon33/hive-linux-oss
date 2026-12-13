@@ -10,7 +10,7 @@
   import type { Attachment, Member } from '../lib/types'
   import Modal from './Modal.svelte'
   import AgentTile from './AgentTile.svelte'
-  import { recordRecipients, sortRecipients } from '../lib/recipient-order'
+  import { recipientCounts, recordRecipients, sortRecipients } from '../lib/recipient-order'
   import { addablePeople, type Person } from '../lib/tools'
 
   let {
@@ -104,7 +104,7 @@
     }
     try {
       // You don't message yourself: the owner is not a recipient tile.
-      members = sortRecipients((await api.members(channelId)).filter((m) => m.role !== 'owner'))
+      members = sortRecipients((await api.members(channelId)).filter((m) => m.role !== 'owner'), recipientCounts(hive.agentTiles?.uses))
       loaded = true
     } catch (e) {
       error = errorMessage(e)
@@ -153,7 +153,7 @@
     addBusy = true; addError = null
     try {
       const roster = await api.memberChange(channelId, person.pubkey, true)
-      members = sortRecipients(roster.filter((m) => m.role !== 'owner'))
+      members = sortRecipients(roster.filter((m) => m.role !== 'owner'), recipientCounts(hive.agentTiles?.uses))
       const m = members.find((m) => m.pubkey === person.pubkey)
       if (m && !recipients.includes(m.pubkey)) toggle(m)
       adding = false
@@ -318,7 +318,7 @@
       <AgentTile pubkey={m.pubkey} title={m.title} testId="recipient-{m.pubkey}"
         selected={recipients.includes(m.pubkey)} disabled={busy || !!pending || uploading}
         working={hive.working({ channelId, rootId: rootId ?? undefined, pubkey: m.pubkey })}
-        onclick={() => toggle(m)} />
+        ring={hive.agentRing(m.pubkey)} onclick={() => toggle(m)} />
     {/each}
     {#if loaded && !isDm}
       <button class="btn add-people" data-testid="composer-add-people" onclick={() => (adding ? (adding = false) : void openAddPeople())}

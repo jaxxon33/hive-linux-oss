@@ -173,6 +173,13 @@ async function handle(req, res) {
       { id: 'codex', label: 'Codex', status: 'ok', scope: 'Plus', note: '', metrics: [{ label: '5h window', value: 12, unit: 'percent', windowSeconds: 18000, resetsAt: new Date(now() + 3600_000).toISOString() }] },
       { id: 'cursor', label: 'Cursor', status: 'ok', scope: 'Pro', note: '', metrics: [{ label: 'Cursor Models', value: 31.5, unit: 'usd' }] },
     ] })
+    if (path === '/api/agent-tiles') return json(res, 200, {
+      agents: [
+        { pubkey: AGENT_A, pool: 'claude', poolTitle: 'Claude', free: false, left: 0, blocked: true, resetsAt: new Date(now() + 3 * 86400_000).toISOString(), small: false },
+        { pubkey: AGENT_B, pool: 'codex', poolTitle: 'Codex', free: false, left: 88, blocked: false, resetsAt: new Date(now() + 3600_000).toISOString(), small: false },
+      ],
+      uses: { [AGENT_A]: 5, [AGENT_B]: 2 },
+    })
     if (path === '/api/gx10/system') return json(res, 200, { ok: true, cpuPercent: 23.4, gpuPercent: 71.2, collectedAt: new Date().toISOString(), stale: false, error: null })
     if (path === '/api/version') return json(res, 200, { version: '0.9.0', commit: 'abcdef0123456789' })
     if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: origin(req) + '/events', relayUrl: origin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST, usageConfigured: true })
