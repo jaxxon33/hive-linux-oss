@@ -77,6 +77,12 @@ pub async fn api_usage(core: Ctx<'_>) -> Result<Value> {
 }
 
 #[tauri::command]
+pub async fn api_agent_tiles(core: Ctx<'_>) -> Result<Value> {
+    let _connection = core.connection_gate.read().await;
+    core.agent_tiles().await
+}
+
+#[tauri::command]
 pub async fn api_gx10(core: Ctx<'_>) -> Result<Value> {
     let _connection = core.connection_gate.read().await;
     core.gx10().await

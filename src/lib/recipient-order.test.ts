@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recipientUses, recordRecipients, sortRecipients } from './recipient-order'
+import { recipientCounts, recipientUses, recordRecipients, sortRecipients } from './recipient-order'
 
 function memory() {
   const data = new Map<string, string>()
@@ -11,6 +11,13 @@ describe('recipient order', () => {
     const items = [{ pubkey: 'c', title: 'Cursor' }, { pubkey: 'a', title: 'alpha' }, { pubkey: 'b', title: 'Bee' }]
     expect(sortRecipients(items, {}).map((i) => i.title)).toEqual(['alpha', 'Bee', 'Cursor'])
     expect(sortRecipients(items, { c: 2, b: 1 }).map((i) => i.title)).toEqual(['Cursor', 'Bee', 'alpha'])
+  })
+  it('prefers the server counts and falls back to this device', () => {
+    const storage = memory()
+    recordRecipients(['a'], storage)
+    expect(recipientCounts({ b: 3 }, storage)).toEqual({ b: 3 })
+    expect(recipientCounts({}, storage)).toEqual({ a: 1 })
+    expect(recipientCounts(null, storage)).toEqual({ a: 1 })
   })
   it('counts each recipient once per send', () => {
     const storage = memory()

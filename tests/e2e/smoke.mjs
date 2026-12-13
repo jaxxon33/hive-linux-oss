@@ -127,23 +127,24 @@ async function main() {
   check('quiet projects use the neutral colour', fillOf('#docs') === '#313244' && fillOf('@bee') === '#313244', JSON.stringify(hexes))
   const counts = await exec('return Object.fromEntries([...document.querySelectorAll("[data-testid^=count-]")].map(e=>[e.dataset.testid.slice(6), e.querySelector("b").innerText]))')
   check('counts row shows nonzero counts', counts.needsYou === '3' && counts.decisions === '1' && counts.waiting === '1' && counts.suggestions === '2' && counts.done === undefined, JSON.stringify(counts))
-  await waitFor(async () => (await exists('[data-testid=quota-claude-code]')), 'quota chip')
-  check('quota chips for Claude / Codex / Cursor', (await bodyText()).includes('Claude') && (await bodyText()).includes('Codex') && (await bodyText()).includes('Cursor'))
   await waitSel('[data-testid=gx10][aria-valuenow="71.2"][aria-valuetext="71%"]')
   check('GPU meter reports the expected value', true)
-  await click('[data-testid=quota-claude-code]')
-  await waitText('Quota exhausted')
-  check('quota modal shows an exhausted weekly window', (await bodyText()).includes('1wk window'))
-  await shot('02-home-and-quota')
-  await key('') // Escape
-  await waitFor(async () => !(await exists('.backdrop')), 'modal closed')
-  check('Esc closes the modal', true)
+  check('quota chips are not on Home', !(await exists('[data-testid^=quota-]')))
   await shot('03-home')
 
   // ---- settings: signing identity ----
   await click('button[aria-label=Settings]')
   await waitText('API 0.9.0')
   check('Settings shows the app and backend versions', /Build \S+ \(v[^)]+\) · API 0\.9\.0/.test(await bodyText()))
+  await waitFor(async () => (await exists('[data-testid=quota-claude-code]')), 'quota chip')
+  check('Settings lists quota chips for Claude / Codex / Cursor', (await bodyText()).includes('Claude') && (await bodyText()).includes('Codex') && (await bodyText()).includes('Cursor'))
+  await click('[data-testid=quota-claude-code]')
+  await waitText('Quota exhausted')
+  check('quota modal shows an exhausted weekly window', (await bodyText()).includes('1wk window'))
+  await shot('02-settings-quota')
+  await key('') // Escape
+  await waitFor(async () => !(await exists('.backdrop')), 'modal closed')
+  check('Esc closes the modal', true)
   await waitSel('[data-testid=nsec]')
   const wrong = nip19.nsecEncode(generateSecretKey())
   await type('[data-testid=nsec]', wrong)
@@ -216,6 +217,12 @@ async function main() {
   check('after Settle the next needs-you thread opens (asks first)', true)
 
   // ---- reply with agent tile ----
+  const alpha = `[data-testid=recipient-${'a1'.repeat(32)}]`, beta = `[data-testid=recipient-${'b2'.repeat(32)}]`
+  await waitSel(`${alpha}[data-quota=blocked]`)
+  check('a blocked pool shows a red ring with when it is back', /Claude: out of quota, back in 3d/.test(await exec('return document.querySelector(arguments[0]).getAttribute("aria-label")', [alpha])))
+  await waitSel(`${beta}[data-quota=left]`)
+  check('an idle agent ring shows its pool left', /Codex: 88% left/.test(await exec('return document.querySelector(arguments[0]).getAttribute("aria-label")', [beta])))
+  await shot('05-agent-tile-rings')
   await click(`[data-testid=recipient-${'a1'.repeat(32)}]`)
   await waitSel('[data-testid=composer-text]')
   const prefilled = await waitFor(() => exec('return document.querySelector("[data-testid=composer-text]").value'), 'mention inserted').catch(() => '')

@@ -8,7 +8,7 @@
   import type { Agent, ProjectDraft } from '../lib/types'
   import Modal from './Modal.svelte'
   import AgentTile from './AgentTile.svelte'
-  import { sortRecipients } from '../lib/recipient-order'
+  import { recipientCounts, sortRecipients } from '../lib/recipient-order'
   import { withHostedAgents } from '../lib/project-agents'
 
   let { hostedAgents = [] }: { hostedAgents?: { pubkey: string; name: string }[] } = $props()
@@ -34,7 +34,7 @@
   onMount(async () => {
     try {
       draft = await api.projectDraftGet()
-      agents = sortRecipients(withHostedAgents(await api.agents(), hostedAgents))
+      agents = sortRecipients(withHostedAgents(await api.agents(), hostedAgents), recipientCounts(hive.agentTiles?.uses))
       coreAgents = (await hive.chatConfig())?.coreAgents ?? []
     } catch (e) {
       error = errorMessage(e)
@@ -112,7 +112,7 @@
       {/if}
       <div class="tiles">
         {#each agents as a (a.pubkey)}
-          <AgentTile pubkey={a.pubkey} title={a.title} testId="agent-{a.pubkey}" selected={draft.selected.includes(a.pubkey)} disabled={busy || locked} working={hive.working({ pubkey: a.pubkey })} onclick={() => toggle(a.pubkey)} />
+          <AgentTile pubkey={a.pubkey} title={a.title} testId="agent-{a.pubkey}" selected={draft.selected.includes(a.pubkey)} disabled={busy || locked} working={hive.working({ pubkey: a.pubkey })} ring={hive.agentRing(a.pubkey)} onclick={() => toggle(a.pubkey)} />
         {/each}
         {#if agents.length === 0}<span class="muted small">No agents available.</span>{/if}
       </div>

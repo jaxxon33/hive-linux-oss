@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
+  import QuotaChips from './QuotaChips.svelte'
   import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
@@ -244,6 +245,14 @@
         </div>
         <div class="small muted">Light is easier to read outdoors.</div>
       </section>
+
+      {#if hive.hasServer && hive.usageOn}
+        <section>
+          <h2>Quotas</h2>
+          <QuotaChips />
+          <div class="small muted">Click a quota for details. Agent tiles show what is left in each agent's pool.</div>
+        </section>
+      {/if}
 
       {#if hive.hasServer}
         <HostedAgents />

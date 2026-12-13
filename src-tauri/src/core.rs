@@ -341,6 +341,10 @@ impl Core {
         self.read_json("/api/usage").await
     }
 
+    pub async fn agent_tiles(&self) -> Result<Value> {
+        self.read_json("/api/agent-tiles").await
+    }
+
     pub async fn gx10(&self) -> Result<Value> {
         self.read_json("/api/gx10/system").await
     }

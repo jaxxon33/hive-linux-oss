@@ -25,7 +25,7 @@
   import AgentTile from './AgentTile.svelte'
   import Message from './Message.svelte'
   import ProgressCard from './ProgressCard.svelte'
-  import { sortRecipients } from '../lib/recipient-order'
+  import { recipientCounts, sortRecipients } from '../lib/recipient-order'
 
   let { rootId }: { rootId: string } = $props()
 
@@ -117,7 +117,7 @@
       .members(channelId)
       .then((m) => {
         memberLabels = new Map(m.flatMap((x) => (x.label ? [[x.pubkey.toLowerCase(), x.label] as const] : [])))
-        members = sortRecipients(m.filter((x) => x.role !== 'owner'))
+        members = sortRecipients(m.filter((x) => x.role !== 'owner'), recipientCounts(hive.agentTiles?.uses))
       })
       .catch(() => (membersError = 'Recipients unavailable. Open Reply to try again.'))
   })
@@ -522,7 +522,7 @@
           <div class="tiles">
             {#each members as m (m.pubkey)}
               <AgentTile pubkey={m.pubkey} title={m.title} testId="recipient-{m.pubkey}"
-                working={hive.working({ rootId, pubkey: m.pubkey })} onclick={() => reply(m.pubkey)} />
+                working={hive.working({ rootId, pubkey: m.pubkey })} ring={hive.agentRing(m.pubkey)} onclick={() => reply(m.pubkey)} />
             {/each}
           </div>
           {#if membersError}<div class="small muted">{membersError}</div>{/if}

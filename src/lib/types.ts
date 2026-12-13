@@ -137,6 +137,24 @@ export interface UsagePayload {
   providers: UsageProvider[]
 }
 
+/** One agent's quota pool, from GET /api/agent-tiles. */
+export interface AgentQuota {
+  pubkey: string
+  pool: string
+  poolTitle: string
+  free: boolean
+  left: number | null
+  blocked: boolean
+  resetsAt: string | null
+  small: boolean
+}
+
+export interface AgentTilesPayload {
+  agents: AgentQuota[]
+  /** The owner's messages from the last 30 days that tag each pubkey. */
+  uses: Record<string, number>
+}
+
 export interface Gx10Activity {
   ok: boolean
   cpuPercent?: number | null

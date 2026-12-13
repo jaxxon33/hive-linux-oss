@@ -8,6 +8,7 @@ import type { WorkingActivity, ChangeSnapshot } from './working'
 import { invoke } from '@tauri-apps/api/core'
 import type {
   Agent,
+  AgentTilesPayload,
   ChatConfig,
   Draft,
   Gx10Activity,
@@ -112,6 +113,7 @@ export const api = {
     call<SearchResults>('api_search', { query, root: rootId ?? null }),
   working: () => call<WorkingActivity>('api_working'),
   usage: () => call<UsagePayload>('api_usage'),
+  agentTiles: () => call<AgentTilesPayload>('api_agent_tiles'),
   gx10: () => call<Gx10Activity>('api_gx10'),
   version: () => call<{ version: string; commit: string }>('api_version'),
   chatConfig: () => call<ChatConfig>('api_chat_config'),

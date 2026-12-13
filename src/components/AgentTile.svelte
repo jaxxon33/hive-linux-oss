@@ -1,17 +1,30 @@
 <script lang="ts">
   import { agentHue } from '../lib/agent-colour'
-  let { pubkey, title, testId, selected, working = false, disabled = false, onclick }: {
-    pubkey: string; title: string; testId: string; selected?: boolean; working?: boolean; disabled?: boolean; onclick: () => void
+  import type { TileRing } from '../lib/agent-ring'
+  let { pubkey, title, testId, selected, working = false, disabled = false, ring = null, onclick }: {
+    pubkey: string; title: string; testId: string; selected?: boolean; working?: boolean; disabled?: boolean; ring?: TileRing | null; onclick: () => void
   } = $props()
   const hue = $derived(agentHue(pubkey))
   const initial = $derived(title.trim().charAt(0).toUpperCase())
+  // The working spinner takes the ring's place while the agent works.
+  const quota = $derived(working ? null : ring)
+  const label = $derived(title + (working ? ', Working' : '') + (quota ? `, ${quota.label}` : ''))
 </script>
 
 <button class="tile agent-tile" class:agent-working={working}
   style="--agent-fill:hsl({hue} 55% 40% / 0.16);--agent-fill-on:hsl({hue} 55% 40% / 0.45);--agent-badge:hsl({hue} 65% 42%);--agent-border:hsl({hue} 75% var(--agent-border-l) / 0.35);--agent-bright:hsl({hue} 75% var(--agent-bright-l))"
-  aria-pressed={selected} aria-label={title + (working ? ', Working' : '')}
-  data-working={working ? 'true' : undefined} data-testid={testId} {disabled} {onclick}>
-  <span class="badge" aria-hidden="true">{initial}{#if working}<span class="ring"></span>{/if}</span>
+  aria-pressed={selected} aria-label={label} title={quota?.label}
+  data-working={working ? 'true' : undefined} data-quota={quota?.kind} data-testid={testId} {disabled} {onclick}>
+  <span class="badge" class:blocked={quota?.kind === 'blocked'} aria-hidden="true">{initial}{#if working}<span class="ring"></span>{/if}
+    {#if quota}
+      <!-- Paul (2026-12-13): idle, the ring shows the pool's quota left in the agent's own colour; red when blocked. -->
+      <svg class="quota" viewBox="0 0 36 36">
+        <circle class="track" cx="18" cy="18" r="16.5" />
+        <circle class="arc" cx="18" cy="18" r="16.5" pathLength="100"
+          stroke-dasharray={quota.kind === 'blocked' ? '100 0' : `${quota.fraction * 100} 100`} />
+      </svg>
+    {/if}
+  </span>
   <span class="text">
     <span class="name">{title}</span>
     <!-- Paul (2026-10-11): activity reads as a spinning ring and a word, not a glow. -->
@@ -29,8 +42,14 @@
   .agent-tile:focus-visible { outline:2px solid white; outline-offset:3px; }
   .badge { position:relative; flex:none; width:28px; height:28px; border-radius:50%; background:var(--agent-badge);
     color:white; font-weight:700; font-size:13px; display:grid; place-items:center; }
+  .badge.blocked { color:rgb(255 255 255 / 0.45); background:color-mix(in srgb, var(--agent-badge) 45%, black); }
   .ring { position:absolute; inset:-4px; border-radius:50%; border:3px solid transparent; border-top-color:var(--agent-bright);
     box-shadow:0 0 0 3px color-mix(in srgb, var(--agent-bright) 25%, transparent) inset; animation:agent-spin 1s linear infinite; }
+  .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; }
+  .quota circle { fill:none; stroke-width:3; }
+  .quota .track { stroke:color-mix(in srgb, var(--agent-bright) 25%, transparent); }
+  .quota .arc { stroke:var(--agent-bright); }
+  .badge.blocked .quota .arc { stroke:var(--red); }
   .text { display:flex; flex-direction:column; min-width:0; flex:1; }
   .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .working { font-size:11px; color:var(--agent-bright); line-height:1.1; }
