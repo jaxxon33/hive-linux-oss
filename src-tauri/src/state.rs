@@ -43,10 +43,16 @@ impl Paths {
         // The folders keep the pre-rename name (hive-desktop until 2026-10-11)
         // so existing settings, drafts and in-flight sends carry over.
         Self {
-            config_dir: env("HIVE_CONFIG_DIR")
-                .unwrap_or_else(|| dirs::config_dir().unwrap_or_else(fallback).join("hive-desktop")),
-            data_dir: env("HIVE_DATA_DIR")
-                .unwrap_or_else(|| dirs::data_dir().unwrap_or_else(fallback).join("hive-desktop")),
+            config_dir: env("HIVE_CONFIG_DIR").unwrap_or_else(|| {
+                dirs::config_dir()
+                    .unwrap_or_else(fallback)
+                    .join("hive-desktop")
+            }),
+            data_dir: env("HIVE_DATA_DIR").unwrap_or_else(|| {
+                dirs::data_dir()
+                    .unwrap_or_else(fallback)
+                    .join("hive-desktop")
+            }),
         }
     }
 }

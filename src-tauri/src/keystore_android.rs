@@ -59,13 +59,19 @@ fn jni_err(stage: &str, e: impl std::fmt::Display) -> AppError {
 }
 
 /// Build a `String[]` over JNI (for the String-array setXxx builder calls).
-fn string_array<'e>(env: &mut jni::JNIEnv<'e>, values: &[&str], what: &str) -> Result<JObjectArray<'e>> {
+fn string_array<'e>(
+    env: &mut jni::JNIEnv<'e>,
+    values: &[&str],
+    what: &str,
+) -> Result<JObjectArray<'e>> {
     let null = JObject::null();
     let array = env
         .new_object_array(values.len() as jsize, "java/lang/String", null)
         .map_err(|e| jni_err("string array", e))?;
     for (index, value) in values.iter().enumerate() {
-        let element = env.new_string(value).map_err(|e| jni_err("string element", e))?;
+        let element = env
+            .new_string(value)
+            .map_err(|e| jni_err("string element", e))?;
         env.set_object_array_element(&array, index as jsize, element)
             .map_err(|e| jni_err(what, e))?;
     }
@@ -148,7 +154,12 @@ fn keystore_key<'e>(env: &mut jni::JNIEnv<'e>) -> Result<JObject<'e>> {
     )
     .map_err(|e| jni_err("setEncryptionPaddings", e))?;
     let spec = env
-        .call_method(&builder, "build", "()Landroid/security/keystore/KeyGenParameterSpec;", &[])
+        .call_method(
+            &builder,
+            "build",
+            "()Landroid/security/keystore/KeyGenParameterSpec;",
+            &[],
+        )
         .map_err(|e| jni_err("builder build", e))?
         .l()
         .map_err(|e| jni_err("builder build cast", e))?;
@@ -193,7 +204,9 @@ fn with_key<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Result<T>) 
     // create, before any command can run (see tao's ndk_glue). Both pointers
     // are the JVM and the Activity context handed to us by the runtime.
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| jni_err("JavaVM", e))?;
-    let mut env = vm.attach_current_thread().map_err(|e| jni_err("attach", e))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|e| jni_err("attach", e))?;
     let result = keystore_key(&mut env).and_then(|key| f(&mut env, &key));
     // A failed JNI call leaves its Java exception pending, and Android kills
     // the app when the thread returns with one. Log it and clear it so the
@@ -205,7 +218,12 @@ fn with_key<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Result<T>) 
     result
 }
 
-fn cipher_in<'e>(env: &mut jni::JNIEnv<'e>, mode: jint, key: &JObject<'_>, iv: Option<&[u8]>) -> Result<JObject<'e>> {
+fn cipher_in<'e>(
+    env: &mut jni::JNIEnv<'e>,
+    mode: jint,
+    key: &JObject<'_>,
+    iv: Option<&[u8]>,
+) -> Result<JObject<'e>> {
     let algorithm = env
         .new_string("AES/GCM/NoPadding")
         .map_err(|e| jni_err("cipher algorithm", e))?;
@@ -232,18 +250,28 @@ fn cipher_in<'e>(env: &mut jni::JNIEnv<'e>, mode: jint, key: &JObject<'_>, iv: O
             .map_err(|e| jni_err("cipher init", e))?;
         }
         Some(iv) => {
-            let iv_arr = env.byte_array_from_slice(iv).map_err(|e| jni_err("iv array", e))?;
+            let iv_arr = env
+                .byte_array_from_slice(iv)
+                .map_err(|e| jni_err("iv array", e))?;
             let spec_class = env
                 .find_class("javax/crypto/spec/GCMParameterSpec")
                 .map_err(|e| jni_err("gcm spec class", e))?;
             let spec = env
-                .new_object(&spec_class, "(I[B)V", &[JValue::Int(GCM_TAG_BITS), JValue::Object(&iv_arr)])
+                .new_object(
+                    &spec_class,
+                    "(I[B)V",
+                    &[JValue::Int(GCM_TAG_BITS), JValue::Object(&iv_arr)],
+                )
                 .map_err(|e| jni_err("gcm spec ctor", e))?;
             env.call_method(
                 &cipher,
                 "init",
                 "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
-                &[JValue::Int(mode), JValue::Object(key), JValue::Object(&spec)],
+                &[
+                    JValue::Int(mode),
+                    JValue::Object(key),
+                    JValue::Object(&spec),
+                ],
             )
             .map_err(|e| jni_err("cipher init with iv", e))?;
         }
@@ -259,18 +287,25 @@ impl SecretStore for AndroidKeystoreStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(AppError::storage(e)),
         };
-        let text = String::from_utf8(raw).map_err(|_| AppError::storage("secret file is not UTF-8"))?;
+        let text =
+            String::from_utf8(raw).map_err(|_| AppError::storage("secret file is not UTF-8"))?;
         let (iv_b64, ct_b64) = text
             .split_once('.')
             .ok_or_else(|| AppError::storage("secret file is malformed"))?;
-        let iv = B64.decode(iv_b64).map_err(|_| AppError::storage("secret iv is not base64"))?;
-        let ct = B64.decode(ct_b64).map_err(|_| AppError::storage("secret ciphertext is not base64"))?;
+        let iv = B64
+            .decode(iv_b64)
+            .map_err(|_| AppError::storage("secret iv is not base64"))?;
+        let ct = B64
+            .decode(ct_b64)
+            .map_err(|_| AppError::storage("secret ciphertext is not base64"))?;
         if iv.len() != GCM_IV_BYTES {
             return Err(AppError::storage("secret iv has the wrong length"));
         }
         let plain = with_key(|env, key| {
             let cipher = cipher_in(env, DECRYPT_MODE, key, Some(&iv))?;
-            let input = env.byte_array_from_slice(&ct).map_err(|e| jni_err("ct array", e))?;
+            let input = env
+                .byte_array_from_slice(&ct)
+                .map_err(|e| jni_err("ct array", e))?;
             let out = env
                 .call_method(&cipher, "doFinal", "([B)[B", &[JValue::Object(&input)])
                 .map_err(|e| jni_err("decrypt doFinal", e))?
@@ -309,7 +344,11 @@ impl SecretStore for AndroidKeystoreStore {
             if iv_bytes.len() != GCM_IV_BYTES {
                 return Err(AppError::storage("unexpected iv length from the Keystore"));
             }
-            Ok(format!("{}.{}", B64.encode(&iv_bytes), B64.encode(&ct_bytes)))
+            Ok(format!(
+                "{}.{}",
+                B64.encode(&iv_bytes),
+                B64.encode(&ct_bytes)
+            ))
         })?;
         let path = self.file_for(account);
         if let Some(parent) = path.parent() {
