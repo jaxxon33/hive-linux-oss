@@ -176,7 +176,7 @@ async function handle(req, res) {
     if (path === '/api/agent-tiles') return json(res, 200, {
       agents: [
         { pubkey: AGENT_A, pool: 'claude', poolTitle: 'Claude', free: false, left: 0, blocked: true, resetsAt: new Date(now() + 3 * 86400_000).toISOString(), small: false },
-        { pubkey: AGENT_B, pool: 'codex', poolTitle: 'Codex', free: false, left: 88, blocked: false, resetsAt: new Date(now() + 3600_000).toISOString(), small: false },
+        { pubkey: AGENT_B, pool: 'codex', poolTitle: 'Codex', free: false, left: 88, blocked: false, resetsAt: new Date(now() + 3600_000).toISOString(), windowSeconds: 18000, small: false },
       ],
       uses: { [AGENT_A]: 5, [AGENT_B]: 2 },
     })

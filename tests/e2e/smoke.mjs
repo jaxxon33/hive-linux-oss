@@ -220,8 +220,9 @@ async function main() {
   const alpha = `[data-testid=recipient-${'a1'.repeat(32)}]`, beta = `[data-testid=recipient-${'b2'.repeat(32)}]`
   await waitSel(`${alpha}[data-quota=blocked]`)
   check('a blocked pool shows a red ring with when it is back', /Claude: out of quota, back in 3d/.test(await exec('return document.querySelector(arguments[0]).getAttribute("aria-label")', [alpha])))
-  await waitSel(`${beta}[data-quota=left]`)
-  check('an idle agent ring shows its pool left', /Codex: 88% left/.test(await exec('return document.querySelector(arguments[0]).getAttribute("aria-label")', [beta])))
+  await waitSel(`${beta}[data-quota=used]`)
+  check('an idle agent ring shows its pool used', /Codex: 12% used/.test(await exec('return document.querySelector(arguments[0]).getAttribute("aria-label")', [beta])))
+  check('an idle agent ring has a white pace tick', await exec('return !!document.querySelector(arguments[0] + " [data-testid=pace-tick]")', [beta]))
   await shot('05-agent-tile-rings')
   await click(`[data-testid=recipient-${'a1'.repeat(32)}]`)
   await waitSel('[data-testid=composer-text]')
