@@ -582,7 +582,7 @@
             {/if}
             <button class="btn" data-testid="next" onclick={doNext}>Next</button>
             {#if showSnooze}
-              <div class="menu" role="menu" style="top:100%;left:0">
+              <div class="menu snooze-menu" role="menu">
                 {#each SNOOZE_PRESETS as preset}
                   <button role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
                 {/each}

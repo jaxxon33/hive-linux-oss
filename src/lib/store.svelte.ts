@@ -208,8 +208,9 @@ class Hive {
   goHome() {
     this.path = []
   }
-  /** Replace the stack with a thread (Next/Settle walk the list, like Apple). */
-  openThread(t: { rootId: string }) {
+  /** Replace the stack with a thread (Next/Settle walk the list, like Apple).
+   *  Back then goes Home on every platform, Android included. */
+  openThread(t: { rootId: string; channelId?: string }) {
     if (this.focusRequest?.rootId !== t.rootId) this.focusRequest = null
     this.path = [{ name: 'thread', rootId: t.rootId }]
   }

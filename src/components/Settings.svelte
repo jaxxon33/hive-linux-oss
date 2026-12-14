@@ -9,6 +9,9 @@
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { APPEARANCES, theme } from '../lib/theme.svelte'
 
+  // The Android build keeps the key with the Android Keystore, not the Secret Service.
+  const android = /Android/.test(navigator.userAgent)
+
   // ---- server ----
   let serverInput = $state(hive.server ?? '')
   let serverMsg = $state<string | null>(hive.connectionError ?? hive.connectionNotice)
@@ -115,7 +118,7 @@
     signingErr = false
     try {
       hive.signing = await api.signingSave(input)
-      signingMsg = 'Signing identity saved in the Secret Service.'
+      signingMsg = android ? 'Signing identity saved on this phone.' : 'Signing identity saved in the Secret Service.'
     } catch (e) {
       signingMsg = errorMessage(e)
       signingErr = true
@@ -258,11 +261,19 @@
         <HostedAgents />
         <section>
           <h2>Signing identity</h2>
-          <div class="small muted">
-            Your nsec is kept in the Linux Secret Service (gnome-keyring or KeePassXC), never in a file. Signing happens in
-            the app's Rust process; this page only hands the key over once. To avoid typing it here, run
-            <code>hive-linux import-key</code> in a terminal instead. Keep a separate recovery copy.
-          </div>
+          {#if android}
+            <div class="small muted">
+              Your nsec is stored encrypted with a key held in the Android Keystore, which never leaves this phone.
+              Signing happens in the app's Rust process; this page only hands the key over once. Keep a separate
+              recovery copy.
+            </div>
+          {:else}
+            <div class="small muted">
+              Your nsec is kept in the Linux Secret Service (gnome-keyring or KeePassXC), never in a file. Signing happens in
+              the app's Rust process; this page only hands the key over once. To avoid typing it here, run
+              <code>hive-linux import-key</code> in a terminal instead. Keep a separate recovery copy.
+            </div>
+          {/if}
           {#if hive.signing.saved}
             <div class="ok" data-testid="signing-status">Saved for {hive.signing.pubkey?.slice(0, 12)}…</div>
           {:else}

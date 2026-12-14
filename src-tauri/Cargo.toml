@@ -24,7 +24,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip"] }
 nostr = { version = "0.44", default-features = false, features = ["std"] }
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 zeroize = "1"
@@ -36,6 +36,18 @@ uuid = { version = "1", features = ["v4"] }
 rand = "0.8"
 dirs = "5"
 rpassword = "7"
+
+# Desktop trusts the system store (private CAs, test fixtures). Android has no
+# store rustls can read, so it uses the bundled Mozilla roots.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+# JNI bridge to the Android Keystore (keystore_android.rs). Versions match what
+# the tauri/wry tree already resolves, so the lockfile does not grow.
+jni = "0.21"
+ndk-context = "0.1"
 
 [dev-dependencies]
 axum = "0.7"

@@ -177,7 +177,7 @@ export function threadStatusLine(t: TriageThread): string {
   parts.push({ needs_you: 'Needs you', in_flight: 'In flight', snoozed: 'Snoozed', settled: 'Settled' }[t.status])
   if (isAsk(t) && t.reportKind) parts.push(t.reportKind)
   if (t.waiting?.overdue === true) parts.push('waiting too long')
-  parts.push(`${t.count} messages`)
+  parts.push(`${t.count} ${t.count === 1 ? 'message' : 'messages'}`)
   return parts.join(' · ')
 }
 

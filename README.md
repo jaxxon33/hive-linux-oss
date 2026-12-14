@@ -45,6 +45,42 @@ libsecret base-devel`.
 cd src-tauri && cargo tauri build      # deb + AppImage under target/release/bundle/
 ```
 
+## Android
+
+The same app builds for Android phones (Tauri 2 Android target, app id
+`au.net.x.hive2android`). The UI switches to a phone layout on narrow
+screens, the Android Back button goes up one level, the signing key and device
+token are encrypted with an Android Keystore key, and notifications come
+through Firebase Cloud Messaging with Settle and Snooze buttons. Payloads carry
+only ids and "New reply in #channel"; the text is fetched over Tailscale.
+
+The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
+the Tailscale app). If Tailscale is off, the app shows a network error.
+
+Toolchain: JDK 17, the Android SDK with NDK and build-tools, and
+`rustup target add aarch64-linux-android`. Firebase needs
+`src-tauri/gen/android/app/google-services.json` (not in git; on ag it lives in
+`~/.secrets/hive2-fcm/`).
+
+```sh
+export JAVA_HOME=~/opt/jdk-17 ANDROID_HOME=~/opt/android-sdk
+npm run tauri android build -- --apk --debug --target aarch64   # debug APK
+scripts/android-release.sh                                     # tests, signed release APK, install
+scripts/android-release.sh --no-install
+```
+
+`scripts/android-release.sh` signs with the key in
+`~/.secrets/android/hive2-android.properties` (or `HIVE_SIGNING`); a backup is
+on m4 in `~/Documents/Keys/android/`. Losing it means updates can't install
+over the app. It installs over adb to a connected phone, or finds a phone with
+**Developer options → Wireless debugging** on over mDNS (the port changes each
+time it's switched on). `ADB_SERIAL` picks a device; if no phone answers and
+`TAILDROP_TARGET` is set (Paul's phone: `moto`), the APK goes there by
+Taildrop instead.
+
+First run on a phone: Settings → **Connect to Buzz** pairs the device (approve
+it from another Hive app), then paste the signing key once.
+
 ## End-to-end smoke test
 
 ```sh
