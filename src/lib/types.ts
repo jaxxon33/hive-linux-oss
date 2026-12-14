@@ -146,6 +146,8 @@ export interface AgentQuota {
   left: number | null
   blocked: boolean
   resetsAt: string | null
+  /** Length of the window `left` reads; drives the pace tick. Older servers omit it. */
+  windowSeconds?: number | null
   small: boolean
 }
 
