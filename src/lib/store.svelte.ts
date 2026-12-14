@@ -209,12 +209,10 @@ class Hive {
     this.path = []
   }
   /** Replace the stack with a thread (Next/Settle walk the list, like Apple).
-   *  Its project sits underneath, so Back goes up one level, not home. */
+   *  Back then goes Home on every platform, Android included. */
   openThread(t: { rootId: string; channelId?: string }) {
     if (this.focusRequest?.rootId !== t.rootId) this.focusRequest = null
-    const channelId = t.channelId ?? this.payload?.threads.find((x) => x.rootId === t.rootId)?.channelId
-    const thread: Route = { name: 'thread', rootId: t.rootId }
-    this.path = channelId ? [{ name: 'channel', channelId }, thread] : [thread]
+    this.path = [{ name: 'thread', rootId: t.rootId }]
   }
   openSearchHit(hit: { rootId: string; eventId: string }) {
     this.modal = null
