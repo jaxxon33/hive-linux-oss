@@ -17,11 +17,19 @@
   data-working={working ? 'true' : undefined} data-quota={quota?.kind} data-testid={testId} {disabled} {onclick}>
   <span class="badge" class:blocked={quota?.kind === 'blocked'} aria-hidden="true">{initial}{#if working}<span class="ring"></span>{/if}
     {#if quota}
-      <!-- Paul (2026-12-13): idle, the ring shows the pool's quota left in the agent's own colour; red when blocked. -->
+      <!-- Paul (2026-12-13/14): idle, the ring fills with the pool's quota used in the agent's own colour,
+           like the Quota Monitor bars; red when blocked. The white tick is how far through the window we are
+           and stops at the ring's outer edge. -->
       <svg class="quota" viewBox="0 0 36 36">
         <circle class="track" cx="18" cy="18" r="16.5" />
         <circle class="arc" cx="18" cy="18" r="16.5" pathLength="100"
           stroke-dasharray={quota.kind === 'blocked' ? '100 0' : `${quota.fraction * 100} 100`} />
+        {#if quota.kind === 'used' && quota.pace !== null}
+          <g class="pace" data-testid="pace-tick" transform="rotate({Math.min(1, Math.max(0, quota.pace)) * 360} 18 18)">
+            <line class="edge" x1="29.25" y1="18" x2="36" y2="18" />
+            <line class="mark" x1="30" y1="18" x2="35.4" y2="18" />
+          </g>
+        {/if}
       </svg>
     {/if}
   </span>
@@ -47,6 +55,8 @@
     box-shadow:0 0 0 3px color-mix(in srgb, var(--agent-bright) 25%, transparent) inset; animation:agent-spin 1s linear infinite; }
   .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; }
   .quota circle { fill:none; stroke-width:3; }
+  .quota .pace .edge { stroke:rgb(0 0 0 / 0.8); stroke-width:3.5; }
+  .quota .pace .mark { stroke:white; stroke-width:2; }
   .quota .track { stroke:color-mix(in srgb, var(--agent-bright) 25%, transparent); }
   .quota .arc { stroke:var(--agent-bright); }
   .badge.blocked .quota .arc { stroke:var(--red); }

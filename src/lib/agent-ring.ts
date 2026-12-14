@@ -1,10 +1,14 @@
 import type { AgentQuota } from './types'
-import { resetCountdown } from './usage'
+import { pace, resetCountdown } from './usage'
 
-/** What the ring round an idle agent's badge shows (Paul, 2026-12-13): the
- *  share of its pool left, or a red ring while the pool is blocked. Free
- *  local models and unknown pools have no ring. */
-export type TileRing = { kind: 'left'; fraction: number; label: string } | { kind: 'blocked'; label: string }
+/** What the ring round an idle agent's badge shows. Paul (2026-12-14): the
+ *  share of its pool already used, like the Quota Monitor bars, with a white
+ *  tick at how far through the window we are (`pace`, 0–1, when known).
+ *  A red ring while the pool is blocked. Free local models and unknown pools
+ *  have no ring. */
+export type TileRing =
+  | { kind: 'used'; fraction: number; pace: number | null; label: string }
+  | { kind: 'blocked'; label: string }
 
 const until = (iso: string | null, now: number) =>
   iso ? resetCountdown({ label: '', value: 0, unit: 'percent', resetsAt: iso }, now) : null
@@ -19,13 +23,18 @@ export function tileRing(quota: AgentQuota | undefined | null, now: number): Til
     return { kind: 'blocked', label: `${quota.poolTitle}: out of quota${back ? `, back in ${back}` : ''}` }
   }
   if (quota.left === null || !Number.isFinite(quota.left)) return null
-  const left = Math.min(100, Math.max(0, quota.left))
-  const resets = reset > now ? until(quota.resetsAt, now) : null
+  const used = 100 - Math.min(100, Math.max(0, quota.left))
+  const live = reset > now
+  const resets = live ? until(quota.resetsAt, now) : null
+  const tick = live
+    ? pace({ label: '', value: used, unit: 'percent', resetsAt: quota.resetsAt, windowSeconds: quota.windowSeconds }, now)
+    : null
   const small = quota.small ? ' (small pool)' : ''
   return {
-    kind: 'left',
-    fraction: left / 100,
-    label: `${quota.poolTitle}${small}: ${Math.round(left)}% left${resets ? `, resets in ${resets}` : ''}`,
+    kind: 'used',
+    fraction: used / 100,
+    pace: tick ? tick.elapsed / 100 : null,
+    label: `${quota.poolTitle}${small}: ${Math.round(used)}% used${resets ? `, resets in ${resets}` : ''}`,
   }
 }
 
