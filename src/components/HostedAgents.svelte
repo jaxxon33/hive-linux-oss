@@ -128,7 +128,7 @@
 <section>
   <h2>Your server and agents</h2>
   <p class="small muted">Hive connects to a server you operate. Install the Hive server package first, then save its HTTPS address above.</p>
-  <details><summary>Server setup guide (preview)</summary><pre style="white-space:pre-wrap;font:inherit;line-height:1.6">{selfHostGuide}</pre></details>
+  <details><summary>Server setup guide</summary><pre style="white-space:pre-wrap;font:inherit;line-height:1.6">{selfHostGuide}</pre></details>
   <button class="btn" disabled={busy} onclick={() => run(check)}>Check server setup</button>
   {#if busy}<p role="status">Working…</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}

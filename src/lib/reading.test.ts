@@ -3,6 +3,7 @@ import {
   ThreadReadingProgress,
   loadLastRead,
   newerBelowFor,
+  offerJumpToLatest,
   openPosition,
   saveLastRead,
   settleItem,
@@ -80,6 +81,19 @@ describe('Settle rule', () => {
   })
 })
 
+describe('offerJumpToLatest', () => {
+  it('offers the jump when messages sit below the furthest reached', () => {
+    expect(offerJumpToLatest(3, false)).toBe(true)
+    expect(offerJumpToLatest(1, false)).toBe(true)
+    // A search-hit window shows the jump even though its newest is off-screen.
+    expect(offerJumpToLatest(null, true)).toBe(true)
+  })
+  it('hides the jump at the newest message and while loading', () => {
+    expect(offerJumpToLatest(0, false)).toBe(false)
+    expect(offerJumpToLatest(null, false)).toBe(false)
+  })
+})
+
 describe('openPosition', () => {
   const thread = ['root', 'a', 'paul', 'b', 'c']
   it('has nowhere to open in an empty thread', () => {
@@ -106,6 +120,34 @@ describe('last read message', () => {
     getItem: (k: string) => values.get(k) ?? null,
     setItem: (k: string, v: string) => void values.set(k, v),
   } as Storage
+  it('keeps the bookmark on an anchored search-hit window, so reopen lands on the first unread', () => {
+    // Read through 450 of 501 (bookmark at d450). Opening a hit in an old window
+    // [e1,e2,e3] that excludes d450 must NOT move the bookmark, so a normal
+    // reopen still lands on the first unread, d451.
+    const long = ['d450', 'd451']
+    saveLastRead('hit-thread', long, 'd450')
+    expect(loadLastRead('hit-thread')).toBe('d450')
+    const win = ['e1', 'e2', 'e3'] // anchored page around an old hit; no d450
+    saveLastRead('hit-thread', win, 'e3', true) // focused/anchored → suppressed
+    expect(loadLastRead('hit-thread')).toBe('d450')
+    expect(openPosition(long, loadLastRead('hit-thread'), new Set())).toBe('d451')
+  })
+  it('advances a normal page even when the saved message has scrolled off the top', () => {
+    // Stuck-cursor regression: bookmark at m101; a normal page loads m302–m501
+    // and the reader reaches m501. The bookmark must advance to m501 (not stick),
+    // so a reopen lands on the first unread m502 — not the newest m503.
+    const ids = Array.from({ length: 200 }, (_, i) => `m${i + 302}`) // m302..m501
+    saveLastRead('advance-thread', ['m101'], 'm101')
+    saveLastRead('advance-thread', ids, 'm501')
+    expect(loadLastRead('advance-thread')).toBe('m501')
+    const withNew = [...ids, 'm502', 'm503']
+    expect(openPosition(withNew, loadLastRead('advance-thread'), new Set())).toBe('m502')
+  })
+  it('ignores a backward move within the same page', () => {
+    saveLastRead('back-thread', ['a', 'b', 'c'], 'c')
+    saveLastRead('back-thread', ['a', 'b', 'c'], 'a') // same page, backward
+    expect(loadLastRead('back-thread')).toBe('c')
+  })
   it('is kept per thread and only moves forward', () => {
     expect(loadLastRead('one')).toBeNull()
     saveLastRead('one', thread(), 'b')
