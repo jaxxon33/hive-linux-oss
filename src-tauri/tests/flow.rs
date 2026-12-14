@@ -48,6 +48,10 @@ struct Mock {
     new_person_human: bool,
     reject_next_event: bool,
     reactions: Vec<Value>,
+    /// `/api/routines/{id}` states, one per lookup (the last repeats); empty =
+    /// the server predates the lookup (404).
+    routine_states: Vec<String>,
+    routine_lookups: usize,
 }
 
 type Shared = Arc<Mutex<Mock>>;
@@ -382,6 +386,7 @@ async fn start_mock() -> (Shared, String) {
         .route("/api/channels/:id/canvas", get(tool_read))
         .route("/api/agents/fixture/restart", post(tool_restart))
         .route("/api/jobs/health/enabled", post(job_enabled))
+        .route("/api/routines/:id", get(routine_lookup))
         .route("/api/channels/:id/members", get(members))
         .route("/api/triage/media", get(media))
         .route("/api/triage", post(triage_post))
@@ -1209,6 +1214,30 @@ async fn job_controls_use_owner_signature_even_when_paired_and_never_fall_back_t
 }
 
 // The new tool reads use the actual Rust signing and exact request bytes.
+async fn routine_lookup(
+    State(s): State<Shared>,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    let mut m = s.lock().unwrap();
+    if let Err(e) = verify_nip98(&m, &headers, "GET", uri.path(), b"") {
+        return err(401, &e);
+    }
+    m.routine_lookups += 1;
+    let state = if m.routine_states.len() > 1 {
+        Some(m.routine_states.remove(0))
+    } else {
+        m.routine_states.first().cloned()
+    };
+    match state {
+        Some(state) => json!({"id": id, "state": state})
+            .to_string()
+            .into_response(),
+        None => err(404, "not found"),
+    }
+}
+
 async fn tool_read(
     State(s): State<Shared>,
     OriginalUri(uri): OriginalUri,
@@ -1430,4 +1459,175 @@ async fn a_recovered_add_can_be_removed_and_added_again() {
             .count(),
         2
     );
+}
+
+// Routines from chat: exact lookup, at most one
+// create, then the Approved reply with its receipt, all on one connection.
+const CARD: &str = "00000000000000000000000000000000000000000000000000000000000000cc";
+const ROUTINE: &str = "00000000-0000-8000-8000-0000000000cc";
+
+fn card_draft() -> hive_linux_lib::routines::RoutineDraft {
+    hive_linux_lib::routines::RoutineDraft {
+        id: ROUTINE.into(),
+        channel_id: CHANNEL.into(),
+        revision: None,
+        name: "Check backups".into(),
+        text: "@Agent check the backups".into(),
+        description: format!(
+            "hive-routine v1 repeat=days tz=Australia/Melbourne at=07:00 days=MON agent={AGENT}"
+        ),
+        cron: Some("0 20 * * SUN".into()),
+        interval: None,
+        enabled: true,
+    }
+}
+
+fn card_reply() -> String {
+    format!("@Agent Approved: create routine \"Check backups\" — routine {ROUTINE}")
+}
+
+async fn from_card(h: &Harness, server: &str) -> Result<(), String> {
+    h.core
+        .routine_from_card(
+            server,
+            card_draft(),
+            CHANNEL,
+            Some(ROOT),
+            &card_reply(),
+            &recipients(),
+            CARD,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.message)
+}
+
+#[tokio::test]
+async fn routine_from_card_creates_once_then_replies_with_the_receipt() {
+    let h = harness().await;
+    let server = h.core.server_url();
+    h.mock.lock().unwrap().routine_states = vec!["none".into()];
+    from_card(&h, &server).await.unwrap();
+    let m = h.mock.lock().unwrap();
+    assert_eq!(m.events.len(), 2, "log: {:?}", m.log);
+    let routine = &m.events[0];
+    assert_eq!(routine.kind.as_u16(), 30620);
+    assert!(tags_of(routine).contains(&vec!["d".to_string(), ROUTINE.to_string()]));
+    assert!(!tags_of(routine).iter().any(|t| t[0] == "expected-revision"));
+    // Backdated past clock skew: a write another device makes after the final
+    // lookup is newer, so the relay keeps it.
+    let age = signing::now_secs() - routine.created_at.as_secs();
+    assert!(
+        (hive_linux_lib::core::ROUTINE_CREATE_BACKDATE_SECS
+            ..=hive_linux_lib::core::ROUTINE_CREATE_BACKDATE_SECS + 5)
+            .contains(&age),
+        "{age}"
+    );
+    assert_eq!(m.routine_lookups, 2, "looked up before and after signing");
+    let reply = &m.events[1];
+    assert_eq!(reply.kind.as_u16(), 9);
+    assert_eq!(reply.content, card_reply());
+    assert!(tags_of(reply).contains(&vec![
+        "e".to_string(),
+        CARD.to_string(),
+        String::new(),
+        "reply".to_string()
+    ]));
+}
+
+#[tokio::test]
+async fn routine_from_card_keeps_an_existing_routine_and_only_replies() {
+    let h = harness().await;
+    let server = h.core.server_url();
+    h.mock.lock().unwrap().routine_states = vec!["live".into()];
+    from_card(&h, &server).await.unwrap();
+    let m = h.mock.lock().unwrap();
+    assert_eq!(
+        m.events.len(),
+        1,
+        "an existing (maybe edited or paused) routine is never rewritten"
+    );
+    assert_eq!(m.events[0].kind.as_u16(), 9);
+}
+
+#[tokio::test]
+async fn routine_from_card_refuses_deleted_taken_old_servers_and_a_changed_server() {
+    for state in [Some("deleted"), Some("taken"), None] {
+        let h = harness().await;
+        let server = h.core.server_url();
+        h.mock.lock().unwrap().routine_states = state.map(String::from).into_iter().collect();
+        assert!(from_card(&h, &server).await.is_err(), "{state:?}");
+        assert!(
+            h.mock.lock().unwrap().events.is_empty(),
+            "{state:?}: nothing written or sent"
+        );
+    }
+    let h = harness().await;
+    h.mock.lock().unwrap().routine_states = vec!["none".into()];
+    let error = from_card(&h, "http://127.0.0.1:1").await.unwrap_err();
+    assert!(error.contains("server changed"), "{error}");
+    assert!(h.mock.lock().unwrap().events.is_empty());
+    // The reply must carry this routine's receipt, and the draft must be a new routine here.
+    let server = h.core.server_url();
+    let plain = h
+        .core
+        .routine_from_card(
+            &server,
+            card_draft(),
+            CHANNEL,
+            Some(ROOT),
+            "@Agent Approved: create routine \"Check backups\"",
+            &recipients(),
+            CARD,
+        )
+        .await;
+    assert!(plain.is_err());
+    let mut edit = card_draft();
+    edit.revision = Some("2".repeat(64));
+    assert!(h
+        .core
+        .routine_from_card(
+            &server,
+            edit,
+            CHANNEL,
+            Some(ROOT),
+            &card_reply(),
+            &recipients(),
+            CARD
+        )
+        .await
+        .is_err());
+    assert!(h.mock.lock().unwrap().events.is_empty());
+}
+
+#[tokio::test]
+async fn routine_from_card_made_elsewhere_during_approval_is_not_overwritten() {
+    // Concurrent create: device A sees none, waits on authorization; device B
+    // creates (and maybe pauses) the routine meanwhile. A's lookup after
+    // signing sees it, so A writes nothing and only replies with the receipt.
+    let h = harness().await;
+    let server = h.core.server_url();
+    h.mock.lock().unwrap().routine_states = vec!["none".into(), "live".into()];
+    from_card(&h, &server).await.unwrap();
+    {
+        let m = h.mock.lock().unwrap();
+        assert_eq!(m.routine_lookups, 2);
+        assert_eq!(
+            m.events.len(),
+            1,
+            "no definition written over B's: {:?}",
+            m.log
+        );
+        assert_eq!(m.events[0].kind.as_u16(), 9);
+        assert_eq!(m.events[0].content, card_reply());
+    }
+    // Deleted meanwhile: nothing written or sent.
+    let h = harness().await;
+    h.mock.lock().unwrap().routine_states = vec!["none".into(), "deleted".into()];
+    assert!(from_card(&h, &server_of(&h)).await.is_err());
+    assert!(h.mock.lock().unwrap().events.is_empty());
+}
+
+fn server_of(h: &Harness) -> String {
+    h.core.server_url()
 }

@@ -28,7 +28,7 @@ fn bad(message: &str) -> AppError {
     AppError::invalid(message.to_string())
 }
 
-fn uuid(value: &str) -> bool {
+pub(crate) fn uuid(value: &str) -> bool {
     uuid::Uuid::parse_str(value).is_ok_and(|u| u.hyphenated().to_string() == value)
 }
 

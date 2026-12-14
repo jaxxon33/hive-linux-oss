@@ -16,6 +16,10 @@ use std::sync::Mutex;
 use url::Url;
 use zeroize::Zeroizing;
 
+/// How far a routine created from a chat card is backdated: past normal clock
+/// skew, well inside the relay's 900 s window.
+pub const ROUTINE_CREATE_BACKDATE_SECS: u64 = 60;
+
 pub const MAX_MESSAGE_UTF16: usize = 32_000;
 pub const MAX_PROJECT_NAME: usize = 100;
 const MAX_MEDIA_BYTES: usize = 32 * 1024 * 1024;
@@ -258,6 +262,106 @@ impl Core {
             Err(e) => Err(e),
         }
     }
+    /// One routine id looked up exactly (`{id, state}`: none, live, deleted,
+    /// taken); `null` when the server predates `/api/routines/{id}`.
+    pub async fn routine_lookup(&self, id: &str) -> Result<Value> {
+        if !crate::routines::uuid(id) {
+            return Err(AppError::invalid("Bad routine id."));
+        }
+        let path = format!("/api/routines/{id}");
+        let read = if self.device_token().await.is_some() {
+            self.read_json(&path).await
+        } else {
+            self.owner_call(Method::GET, &path, None).await
+        };
+        match read {
+            Ok(value) => Ok(value),
+            Err(e) if e.kind == "http" && e.message == "HTTP 404" => Ok(Value::Null),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Routines from chat: one exact lookup, at most
+    /// one create, then the Approved reply carrying the routine id as its
+    /// receipt. The caller holds the connection gate for the whole call, and
+    /// `expected_server` is the server the card was read from, so the routine
+    /// and its reply can't land on different servers. An existing routine is
+    /// left as it is now (a later edit or pause survives); a deleted one is
+    /// never recreated.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn routine_from_card(
+        &self,
+        expected_server: &str,
+        draft: crate::routines::RoutineDraft,
+        channel_id: &str,
+        root_id: Option<&str>,
+        content: &str,
+        recipients: &[String],
+        request_id: &str,
+    ) -> Result<SendOutcome> {
+        if self.server_url() != expected_server {
+            return Err(AppError::invalid(
+                "The server changed. Open the thread again.",
+            ));
+        }
+        if draft.revision.is_some() || !draft.enabled || draft.channel_id != channel_id {
+            return Err(AppError::invalid("Not a new routine for this project."));
+        }
+        if !content.ends_with(&format!(" — routine {}", draft.id)) {
+            return Err(AppError::invalid(
+                "The reply must carry the routine receipt.",
+            ));
+        }
+        // The relay has no create-only write, so sign the
+        // definition backdated by ROUTINE_CREATE_BACKDATE_SECS, look the id up
+        // again after signing, and submit only if it is still unmade. Anything
+        // another device wrote before that last lookup is seen by it; anything
+        // written after it is newer than this event, so the relay keeps that
+        // (an older parameterized replacement is superseded, not applied).
+        // Not stored as a pending action: a retry starts from a fresh lookup.
+        if self.routine_write_needed(&draft.id).await? {
+            let (tags, yaml) = crate::routines::definition(&draft)?;
+            let (config, keys) = self.owner_keys().await?;
+            let created_at = now_secs().saturating_sub(ROUTINE_CREATE_BACKDATE_SECS);
+            let event = signing::sign_event(
+                &keys,
+                crate::routines::KIND_WORKFLOW,
+                &tags,
+                &yaml,
+                created_at,
+            )?;
+            if self.routine_write_needed(&draft.id).await? {
+                RelayPublisher {
+                    http: &self.http,
+                    config: &config,
+                }
+                .submit(&keys, &event, now_secs())
+                .await?;
+            }
+        }
+        self.send_message(channel_id, root_id, content, recipients, Some(request_id))
+            .await
+    }
+
+    /// True when the routine id is unmade; false when it is live (keep it as
+    /// it is now). Deleted, taken or an old server are refused.
+    async fn routine_write_needed(&self, id: &str) -> Result<bool> {
+        let lookup = self.routine_lookup(id).await?;
+        match lookup.get("state").and_then(Value::as_str) {
+            Some("live") => Ok(false),
+            Some("none") => Ok(true),
+            Some("deleted") => Err(AppError::invalid(
+                "This routine was deleted. Ask the agent again or make it in Jobs.",
+            )),
+            Some("taken") => Err(AppError::invalid(
+                "Another key already uses this routine's id.",
+            )),
+            _ => Err(AppError::invalid(
+                "Update the Hive server to create routines from chat.",
+            )),
+        }
+    }
+
     /// Signs and sends a routine definition (create, edit, pause, resume).
     pub async fn routine_save(&self, draft: crate::routines::RoutineDraft) -> Result<()> {
         let (tags, yaml) = crate::routines::definition(&draft)?;

@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte'
   import { PROGRESS_LABEL, latestReply, progressTone, type ProgressCard } from '../lib/progress'
   import { approvalAction, approvalDecision, type ApprovalDecision } from '../lib/approvals'
+  import { hasReceipt, parseProposal, proposalProblem, proposalSummary } from '../lib/routineProposal'
   import { toneFill, toneInk } from '../lib/tone'
   import type { ThreadEvent } from '../lib/types'
 
@@ -36,11 +37,18 @@
   const earlier = $derived(card.replies.slice(0, -1).reverse())
   const action = $derived(approvalAction(latestReply(card).content))
   const decision = $derived(action ? approvalDecision(events, card, ownerPubkey) : null)
+  // Routines from chat (2026-11-23): a proposal's Approve creates the routine.
+  const proposal = $derived(action ? parseProposal(latestReply(card).content) : null)
+  const problem = $derived(proposal ? proposalProblem(proposal, latestReply(card).pubkey, ownerPubkey) : null)
+  // "Routine created" needs the receipt a confirmed write adds to the reply; a
+  // plain Approved (older client) leaves the card asking.
+  const created = $derived(proposal !== null && hasReceipt(events, latestReply(card).id, ownerPubkey))
+  const verdict = $derived(proposal !== null && decision === 'approved' && !created ? null : decision)
   const superseded = $derived(
     action !== null && latestRequestId !== null && latestRequestId !== latestReply(card).id,
   )
   const askable = $derived(
-    action !== null && decision === null && !superseded && canApprove && ondecide !== undefined,
+    action !== null && verdict === null && !created && !superseded && canApprove && ondecide !== undefined,
   )
 
   let busy = $state(false)
@@ -75,17 +83,23 @@
   {@render row(latestReply(card))}
   {#if action}
     <div class="approval" data-testid="approval-{latestReply(card).id}">
-      {#if decision === 'approved'}<span class="verdict approved" data-testid="approval-approved">Approved</span
-        >{:else if decision === 'denied'}<span class="verdict denied" data-testid="approval-denied">Denied</span
+      {#if created}<span class="verdict approved" data-testid="approval-approved">Routine created</span
+        >{:else if verdict === 'approved'}<span class="verdict approved" data-testid="approval-approved">Approved</span
+        >{:else if verdict === 'denied'}<span class="verdict denied" data-testid="approval-denied">Denied</span
         >{:else if superseded}<span class="muted small">Superseded by a newer request.</span
         >{:else}
         <div class="ask">
-          <span class="state" style="color:{toneInk(tone)}">Approval</span>
-          <span class="action">{action}</span>
+          <span class="state" style="color:{toneInk(tone)}">{proposal ? 'Routine' : 'Approval'}</span>
+          {#if proposal}<span class="action" data-testid="routine-proposal">{proposalSummary(proposal, card.agent)}</span
+            >{:else}<span class="action">{action}</span>{/if}
         </div>
+        {#if problem}<div class="small error" data-testid="routine-problem">Hive won't create this routine: {problem}</div
+          >{:else if decision === 'approved'}<div class="small muted" data-testid="routine-not-made">Approved, but no routine was made yet.</div>{/if}
         {#if askable}
           <div class="buttons">
-            <button class="btn primary" data-testid="approve" disabled={busy} onclick={() => decide('approved')}>Approve</button>
+            {#if !problem}<button class="btn primary" data-testid="approve" disabled={busy} onclick={() => decide('approved')}
+                >{proposal ? 'Create routine' : 'Approve'}</button
+              >{/if}
             {#if showNote}
               <input
                 class="note"
