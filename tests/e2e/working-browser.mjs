@@ -34,6 +34,7 @@ try {
  case 'api_changes':await new Promise(r=>setTimeout(r,500));return {cursor:JSON.stringify(window.activityEntries),dataCursor:String(window.dataVersion??0),working:{generatedAt:now(),entries:window.activityEntries}};
  case 'api_working':return {generatedAt:now(),entries:window.activityEntries};
  case 'api_triage':window.triageReads=(window.triageReads??0)+1;return {revision:1,generatedAt:now(),needsYou:0,counts:{decisions:0,done:0,unclassified:0,waiting:0,seedsDue:0},channels:[{channelId:'${channel}',channelName:'Hive',channelType:'stream',status:'in_flight',counts:{needs_you:0,in_flight:2,snoozed:0,settled:0},lastAt:now()}],threads:[t('${root}','Implement live working indicators'),t('${other}','Another agent in a different thread'),...(window.newThreads??[])]};
+ case 'api_agent_tiles':return {agents:[{pubkey:'${alpha}',pool:'sample',poolTitle:'Sample',free:false,left:72,blocked:false,resetsAt:new Date(Date.now()+7200000).toISOString(),windowSeconds:18000,small:false}],uses:{}};
  case 'api_usage':return {refreshedAt:now(),cacheSeconds:300,providers:[]};
  case 'api_gx10':return {ok:false,stale:true};
  case 'api_version':return {version:'test',commit:'working-fixture'};
@@ -46,15 +47,15 @@ try {
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Page.addScriptToEvaluateOnNewDocument',params:{source}})
  await wd('POST',`/session/${sid}/url`,{url:'http://127.0.0.1:19526'})
  await until('return !!document.querySelector("button.hex[data-working=true]")')
- const ringStyle=await exec('const ring=document.querySelector(".working-ring");const s=getComputedStyle(ring);return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform,animation:s.animationName}')
+ const ringStyle=await exec('const ring=document.querySelector(".working-dash");const s=getComputedStyle(ring);return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform,animation:s.animationName}')
  assert.notEqual(ringStyle.stroke,'rgba(0, 0, 0, 0)','Working ring must be visible without hover')
  assert.notEqual(ringStyle.stroke,'transparent','Working ring must be visible without hover')
- assert.equal(ringStyle.width,'3px','Working ring must keep its own stroke width')
+ assert.equal(ringStyle.width,'7px','Working ring must keep its own stroke width')
  assert.notEqual(ringStyle.animation,'none','Working ring must animate without hover')
  const firstHex=await wd('POST',`/session/${sid}/element`,{using:'css selector',value:'button.hex[data-working=true]'})
  await wd('POST',`/session/${sid}/actions`,{actions:[{type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:0,origin:firstHex,x:0,y:0}]}]})
  await wait(200)
- const hoveredStyle=await exec('const s=getComputedStyle(document.querySelector(".working-ring"));return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform}')
+ const hoveredStyle=await exec('const s=getComputedStyle(document.querySelector(".working-dash"));return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform}')
  assert.equal(hoveredStyle.stroke,ringStyle.stroke,'Hover must not recolour the working ring')
  assert.equal(hoveredStyle.width,ringStyle.width,'Hover must not resize the working ring')
  assert.equal(hoveredStyle.transform,ringStyle.transform,'Hover must not move the working ring')
@@ -67,16 +68,27 @@ try {
  assert.equal(subject.text,'Implement live working indicators','Thread subject leads the side column')
  assert.ok(subject.inActions&&subject.top<200,'Subject sits at the top of the side column')
  assert.equal(await exec(`return document.querySelector('[data-testid="recipient-${beta}"]').classList.contains('agent-working')`),false)
- const glow=await exec(`const tile=document.querySelector('[data-testid="recipient-${alpha}"]');const s=getComputedStyle(tile);return {animation:s.animationName,shadow:s.boxShadow,fill:s.backgroundColor,label:tile.getAttribute('aria-label'),text:tile.textContent}`)
- assert.equal(glow.fill,'rgba(34, 195, 195, 0.14)','Sol tile must preserve its historical Buzz cyan')
- assert.notEqual(glow.fill,await exec(`return getComputedStyle(document.querySelector('[data-testid="recipient-${beta}"]')).backgroundColor`),'Fizz must keep its different historical colour')
- assert.notEqual(glow.animation,'none','Working agent must animate a halo')
- assert.notEqual(glow.shadow,'none','Working agent must have a visible halo')
- assert.ok(glow.label.includes('Working'),'Working status remains accessible')
- assert.ok(!glow.text.includes('Working'),'Working text is not repeated visually')
+ const readTile=()=>exec(`
+   const tile=document.querySelector('[data-testid="recipient-${alpha}"]')
+   const glow=getComputedStyle(tile.querySelector('.badge'),'::before')
+   return {animation:glow.animationName,background:glow.backgroundImage,label:tile.getAttribute('aria-label'),
+     fill:getComputedStyle(tile).backgroundColor, working:tile.querySelector('.working')?.textContent,
+     arc:tile.querySelector('.arc')?.getAttribute('stroke-dasharray'), tick:!!tile.querySelector('.pace')}
+ `)
+ await until(`return !!document.querySelector('[data-testid="recipient-${alpha}"] .pace')`)
+ const glow=await readTile()
+ assert.notEqual(glow.fill,await exec(`return getComputedStyle(document.querySelector('[data-testid="recipient-${beta}"]')).backgroundColor`))
+ assert.ok(glow.arc && glow.tick)
+ assert.notEqual(glow.animation,'none')
+ assert.match(glow.background,/radial-gradient/)
+ assert.match(glow.label,/Working, Sample: 28% used/)
+ assert.equal(glow.working,'working')
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Emulation.setEmulatedMedia',params:{features:[{name:'prefers-reduced-motion',value:'reduce'}]}})
- assert.equal(await exec('return getComputedStyle(document.querySelector(".agent-working")).animationName'),'none')
- assert.notEqual(await exec('return getComputedStyle(document.querySelector(".agent-working")).boxShadow'),'none')
+ const steady=await readTile()
+ assert.equal(steady.animation,'none')
+ assert.equal(steady.background,glow.background)
+ assert.equal(steady.arc,glow.arc)
+ assert.ok(steady.tick)
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Emulation.setEmulatedMedia',params:{features:[{name:'prefers-reduced-motion',value:'no-preference'}]}})
  mkdirSync('/tmp/sol-working-shots',{recursive:true})
  const shot=await wd('GET',`/session/${sid}/screenshot`)
@@ -84,6 +96,12 @@ try {
  const beforeRemoval=await exec('return window.triageReads');
  await exec('window.activityEntries=[]')
  await until('return !document.querySelector(".agent-working")');
+ const idle=await readTile()
+ assert.equal(idle.background,'none')
+ assert.equal(idle.fill,glow.fill)
+ assert.equal(idle.arc,glow.arc)
+ assert.ok(idle.tick)
+ assert.doesNotMatch(idle.label,/Working/)
  assert.equal(await exec('return window.triageReads'),beforeRemoval,'Activity-only changes must not fetch full triage')
  await exec('document.querySelector("button.btn").click()')
  await until('return !!document.querySelector("button.hex")')
@@ -96,7 +114,7 @@ try {
  const cells=await wd('GET',`/session/${sid}/screenshot`)
  writeFileSync('/tmp/sol-working-shots/cells-working.png',Buffer.from(cells,'base64'))
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Emulation.setEmulatedMedia',params:{features:[{name:'prefers-reduced-motion',value:'reduce'}]}})
- assert.equal(await exec('return getComputedStyle(document.querySelector(".working-ring")).animationName'),'none')
+ assert.equal(await exec('return getComputedStyle(document.querySelector(".working-dash")).display'),'none')
  console.log('PASS: project/thread rings; exact agent; unrelated agent idle; removal clears rings/buttons; Reduce Motion static; new thread arrives from notification; activity changes avoid full triage reads')
 } finally {
  if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
