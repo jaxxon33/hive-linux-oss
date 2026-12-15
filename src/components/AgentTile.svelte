@@ -41,6 +41,9 @@
   .agent-tile { display:flex; align-items:center; gap:8px; width:140px; height:48px; padding:0 8px; text-align:left;
     background:var(--agent-fill); border:1px solid var(--agent-border); border-radius:10px; }
   .agent-tile:hover { border-color:var(--agent-bright); }
+  /* The phone's scrolling row can clip the outer halo. Light the inside edge too. */
+  .agent-tile.agent-working { border-color:var(--agent-bright);
+    box-shadow:inset 0 0 5px var(--agent-bright), 0 0 6px var(--agent-bright); }
   .agent-tile[aria-pressed=true] { border-color:var(--agent-bright); border-width:2px; background:var(--agent-fill-on); color:var(--text); font-weight:400; }
   .agent-tile:focus-visible { outline:2px solid white; outline-offset:3px; }
   .badge { position:relative; flex:none; width:28px; height:28px; border-radius:50%; background:var(--agent-badge);
