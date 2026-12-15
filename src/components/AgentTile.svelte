@@ -6,26 +6,22 @@
   } = $props()
   const hue = $derived(agentHue(pubkey))
   const initial = $derived(title.trim().charAt(0).toUpperCase())
-  // The working spinner takes the ring's place while the agent works.
-  const quota = $derived(working ? null : ring)
-  const label = $derived(title + (working ? ', Working' : '') + (quota ? `, ${quota.label}` : ''))
+  const label = $derived(title + (working ? ', Working' : '') + (ring ? `, ${ring.label}` : ''))
 </script>
 
 <button class="tile agent-tile" class:agent-working={working}
   style="--agent-fill:hsl({hue} 55% 40% / 0.16);--agent-fill-on:hsl({hue} 55% 40% / 0.45);--agent-badge:hsl({hue} 65% 42%);--agent-border:hsl({hue} 75% var(--agent-border-l) / 0.35);--agent-bright:hsl({hue} 75% var(--agent-bright-l))"
-  aria-pressed={selected} aria-label={label} title={quota?.label}
-  data-working={working ? 'true' : undefined} data-quota={quota?.kind} data-testid={testId} {disabled} {onclick}>
-  <span class="badge" class:blocked={quota?.kind === 'blocked'} aria-hidden="true">{initial}{#if working}<span class="ring"></span>{/if}
-    {#if quota}
-      <!-- Paul (2026-12-13/14): idle, the ring fills with the pool's quota used in the agent's own colour,
-           like the Quota Monitor bars; red when blocked. The white tick is how far through the window we are
-           and stops at the ring's outer edge. -->
+  aria-pressed={selected} aria-label={label} title={ring?.label}
+  data-working={working ? 'true' : undefined} data-quota={ring?.kind} data-testid={testId} {disabled} {onclick}>
+  <span class="badge" class:blocked={ring?.kind === 'blocked'} aria-hidden="true">{initial}
+    {#if ring}
+      <!-- Quota and pace remain visible during activity. -->
       <svg class="quota" viewBox="0 0 36 36">
         <circle class="track" cx="18" cy="18" r="16.5" />
         <circle class="arc" cx="18" cy="18" r="16.5" pathLength="100"
-          stroke-dasharray={quota.kind === 'blocked' ? '100 0' : `${quota.fraction * 100} 100`} />
-        {#if quota.kind === 'used' && quota.pace !== null}
-          <g class="pace" data-testid="pace-tick" transform="rotate({Math.min(1, Math.max(0, quota.pace)) * 360} 18 18)">
+          stroke-dasharray={ring.kind === 'blocked' ? '100 0' : `${ring.fraction * 100} 100`} />
+        {#if ring.kind === 'used' && ring.pace !== null}
+          <g class="pace" data-testid="pace-tick" transform="rotate({Math.min(1, Math.max(0, ring.pace)) * 360} 18 18)">
             <line class="edge" x1="29.25" y1="18" x2="36" y2="18" />
             <line class="mark" x1="30" y1="18" x2="35.4" y2="18" />
           </g>
@@ -35,7 +31,6 @@
   </span>
   <span class="text">
     <span class="name">{title}</span>
-    <!-- Paul (2026-10-11): activity reads as a spinning ring and a word, not a glow. -->
     {#if working}<span class="working" aria-hidden="true">working</span>{/if}
   </span>
   {#if selected}<span class="selected-mark" aria-hidden="true">✓</span>{/if}
@@ -51,8 +46,9 @@
   .badge { position:relative; flex:none; width:28px; height:28px; border-radius:50%; background:var(--agent-badge);
     color:white; font-weight:700; font-size:13px; display:grid; place-items:center; }
   .badge.blocked { color:rgb(255 255 255 / 0.45); background:color-mix(in srgb, var(--agent-badge) 45%, black); }
-  .ring { position:absolute; inset:-4px; border-radius:50%; border:3px solid transparent; border-top-color:var(--agent-bright);
-    box-shadow:0 0 0 3px color-mix(in srgb, var(--agent-bright) 25%, transparent) inset; animation:agent-spin 1s linear infinite; }
+  .agent-working .badge::before { content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+    background:radial-gradient(circle closest-side, transparent 48%, rgb(255 255 255 / 0.85));
+    animation:agent-glow 1.1s ease-in-out infinite alternate; }
   .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; }
   .quota circle { fill:none; stroke-width:3; }
   .quota .pace .edge { stroke:rgb(0 0 0 / 0.8); stroke-width:3.5; }
@@ -64,6 +60,6 @@
   .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .working { font-size:11px; color:var(--agent-bright); line-height:1.1; }
   .selected-mark { color:var(--agent-bright); font-weight:700; }
-  @keyframes agent-spin { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion:reduce) { .ring { animation:none; border-color:var(--agent-bright); } }
+  @keyframes agent-glow { from { opacity:0.35; } to { opacity:1; } }
+  @media (prefers-reduced-motion:reduce) { .agent-working .badge::before { animation:none; } }
 </style>
