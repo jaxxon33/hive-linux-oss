@@ -1,7 +1,7 @@
 import type { AgentQuota } from './types'
 import { pace, resetCountdown } from './usage'
 
-/** What the ring round an idle agent's badge shows. Paul (2026-12-14): the
+/** What the ring round an agent's badge shows. Paul (2026-12-14): the
  *  share of its pool already used, like the Quota Monitor bars, with a white
  *  tick at how far through the window we are (`pace`, 0–1, when known).
  *  A red ring while the pool is blocked. Free local models and unknown pools
