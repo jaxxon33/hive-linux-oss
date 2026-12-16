@@ -65,11 +65,11 @@ try {
  }};`
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Page.addScriptToEvaluateOnNewDocument',params:{source}})
  await wd('POST',`/session/${sid}/url`,{url:'http://127.0.0.1:19536'})
- await until('return !!document.querySelector("button.hex")')
- await exec('document.querySelector("button.hex").click()')
+ await until('return !!document.querySelector(".project .head")')
+ await exec('document.querySelector(".project .head").click()')
  // Blocked suggestion: explained, no accept button.
- await until(`return !!document.querySelector('[data-testid="hex-${asking}"]')`)
- await exec(`document.querySelector('[data-testid="hex-${asking}"]').click()`)
+ await until(`return !!document.querySelector('[data-testid="thread-${asking}"]')`)
+ await exec(`document.querySelector('[data-testid="thread-${asking}"]').click()`)
  await until('return document.body.innerText.includes("Not offered: an agent is still waiting on your answer.")')
  assert.equal(await exec('return [...document.querySelectorAll("button")].some(b=>b.textContent.includes("Accept suggested settlement"))'),false)
  const actions = '[data-testid="quick-replies-' + choice + '"]'
@@ -110,8 +110,8 @@ try {
  writeFileSync(`${shots}/blocked-suggestion.png`,Buffer.from(await wd('GET',`/session/${sid}/screenshot`),'base64'))
  // Settle, then Undo.
  await exec('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Back")).click()')
- await until(`return !document.querySelector('[data-testid="thread-subject"]') && !!document.querySelector('[data-testid="hex-${root}"]')`)
- await exec(`document.querySelector('[data-testid="hex-${root}"]').click()`)
+ await until(`return !document.querySelector('[data-testid="thread-subject"]') && !!document.querySelector('[data-testid="thread-${root}"]')`)
+ await exec(`document.querySelector('[data-testid="thread-${root}"]').click()`)
  await until('const b=document.querySelector("[data-testid=settle]");return b && !b.disabled && document.querySelector("[data-testid=thread-subject]").textContent==="Finished work to settle"')
  await exec('document.querySelector("[data-testid=settle]").click()')
  await until('return !!document.querySelector("[data-testid=undo-triage]")')

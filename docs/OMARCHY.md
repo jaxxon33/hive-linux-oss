@@ -73,7 +73,8 @@ Files: config `~/.config/hive-desktop/config.json`, drafts and in-flight events
 | `s` | Snooze menu |
 | `r` | Reply |
 | `Esc` | Close a dialog, otherwise go back |
-| Arrow keys | Move between hexagons |
+| `←` / `→` | Browse projects on Home |
+| `↑` / `↓`, then `Enter` | Pick a thread and open it |
 
 ## Wayland / Hyprland caveats
 

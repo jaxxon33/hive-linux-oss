@@ -6,7 +6,6 @@ export const channelTitle = (c: { channelType: string; channelName: string }) =>
 
 export const isAsk = (t: TriageThread) => t.reportKind === 'question' || t.reportKind === 'review'
 
-/** Stable cell order: streams A-Z, then DMs A-Z (same as the web hive). */
 /** Latest activity first (hive-apple #9), then name, then id, so ties are stable. */
 export function sortChannels(channels: TriageChannel[]): TriageChannel[] {
   return [...channels].sort((a, b) => {
@@ -27,7 +26,7 @@ export function isFresh(t: TriageThread, now = Date.now()): boolean {
 }
 
 /** Every thread Paul has not settled or snoozed, however old: nothing open
- *  may hide behind a coloured project hex (Paul, 2026-10-11). */
+ *  may be hidden (Paul, 2026-10-11). */
 export function isLive(t: TriageThread): boolean {
   return t.status === 'needs_you' || t.status === 'in_flight'
 }

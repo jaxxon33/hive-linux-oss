@@ -12,12 +12,14 @@ a normal PR.
   hand-written re-render code for ten views and three modals. React/Solid add a
   runtime for no benefit here.
 - **All logic that can be tested without a DOM is plain TypeScript** in
-  `src/lib/` (hive geometry, colours, triage rules, reading progress, quota
+  `src/lib/` (carousel rules, colours, triage rules, reading progress, quota
   pacing, message text). The `.svelte` files only render it.
-- **Hexagons are absolutely positioned `<button>`s with an inline SVG polygon**,
-  not clip-path: a clip-path would clip the focus ring, and real buttons give
-  Tab/Enter and screen-reader labels for free. Arrow keys move focus by
-  geometry (`neighbor()` in `hex.ts`).
+- **Home is a carousel of projects** (2026-12-16, replacing the hexagons): whole
+  columns side by side on a wide window, one swipeable project with tabs on a
+  phone. It is a CSS scroll-snap lane, so touch, trackpad and wheel work natively.
+  Only projects with an open thread or a working agent get a column; All projects
+  lists the rest. Cards are real `<button>`s; arrow keys move between them.
+  `homeView` in the store keeps the project in front and each project's scroll.
 - **reqwest with rustls and the system trust store** (`rustls-tls-native-roots`):
   no OpenSSL at runtime, and a private CA that the user trusts system-wide works
   (tailnet certificates, a self-hosted proxy).
@@ -69,7 +71,7 @@ a normal PR.
   `POST /api/triage` action, so the desktop does not need pairing when it can
   sign. `accept` is owner-only (a device token cannot accept), as in the README.
   The Apple app only has the device-token path for Settle on Hive 2 phone/pad.
-- **State colours.** The Hive 2 mapping from `Hex.swift` (`#if HIVE2`): fresh
+- **State colours.** The Hive 2 mapping from `Tone` in hive-apple: fresh
   needs-you = red, backlog / in-flight / snoozed = yellow, quiet = green, with the
   hex values from `PALETTE.md`. In-flight is yellow, not cyan: the brief says
   "red/yellow/green". Cyan from the palette is used for author names and links,
@@ -98,9 +100,6 @@ a normal PR.
   system browser through `tauri-plugin-opener`, http(s) only.
 - **Home refresh**: triage every 60 s, telemetry every 10 s, as in `HiveStore`.
   No manual refresh control (the requirements list it as undecided).
-- **"Fit" toggle** on Home: the Apple phone mode (`fitsScreen`) shrinks the whole
-  hive to the window; on a desktop it is a user toggle (off by default), stored
-  in `localStorage` (a per-viewer convenience, not state).
 - **First run**: the server address is empty and the app opens on Settings.
 - **WebKitGTK flags**: `WEBKIT_DISABLE_DMABUF_RENDERER=1` is set by default
   (opt out with `HIVE_KEEP_DMABUF=1`). Documented in `docs/OMARCHY.md`.
@@ -118,5 +117,3 @@ a normal PR.
   the desktop shows the code).
 - No Tasks/Queue/sidebar/agent creation UI, by requirement.
 - TV-only surfaces (focus engine, remote) have no equivalent.
-- Pinch-to-zoom on the hive is not implemented; the Fit toggle and window
-  resizing cover it.

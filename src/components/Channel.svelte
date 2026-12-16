@@ -1,30 +1,12 @@
 <script lang="ts">
   import { hive } from '../lib/store.svelte'
-  import { channelTitle, threadBadge } from '../lib/triage'
-  import { threadTone, toneFill, toneLabel, toneInk } from '../lib/tone'
-  import { parse } from '../lib/dates'
-  import Hex, { type HexItem } from './Hex.svelte'
+  import { channelTitle } from '../lib/triage'
+  import ThreadCard from './ThreadCard.svelte'
 
   let { channelId }: { channelId: string } = $props()
 
   const channel = $derived(hive.channelById(channelId))
   const threads = $derived(hive.threadsIn(channelId))
-  const items = $derived<HexItem[]>(
-    threads.map((t) => {
-      const tone = threadTone(t.status, hive.isFresh(t), t.reportKind, (parse(t.followUp) ?? Infinity) <= hive.now)
-      return {
-        key: t.rootId,
-        working: hive.working({ rootId: t.rootId }),
-        title: t.title ?? t.rootSnippet,
-        sub: threadBadge(t, hive.now),
-        fill: toneFill(tone),
-        ink: toneInk(tone),
-        label: `${t.title ?? t.rootSnippet} (${toneLabel(tone)})`,
-        onclick: () => hive.go({ name: 'thread', rootId: t.rootId }),
-        flow: true,
-      }
-    }),
-  )
 </script>
 
 <div class="screen">
@@ -43,5 +25,11 @@
   {#if threads.length === 0}
     <div class="muted empty">Nothing open here. Every thread is settled or snoozed.</div>
   {/if}
-  <Hex {items} baseCell={190} />
+  <div class="scroll threads">
+    {#each threads as t (t.rootId)}<ThreadCard thread={t} />{/each}
+  </div>
 </div>
+
+<style>
+  .threads { display: grid; gap: 12px; align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); padding: 4px; }
+</style>

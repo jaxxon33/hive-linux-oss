@@ -11,6 +11,7 @@
   import Jobs from './components/Jobs.svelte'
   import Deck from './components/Deck.svelte'
   import Home from './components/Home.svelte'
+  import Projects from './components/Projects.svelte'
   import NewProject from './components/NewProject.svelte'
   import NewThread from './components/NewThread.svelte'
   import QuotaModal from './components/QuotaModal.svelte'
@@ -119,7 +120,9 @@
   {#if route.name === 'home'}
     <Home />
   {:else if route.name === 'quiet'}
-    <Home quietOnly />
+    <Projects quietOnly />
+  {:else if route.name === 'projects'}
+    <Projects />
   {:else if route.name === 'channel'}
     <Channel channelId={route.channelId} />
   {:else if route.name === 'thread'}
