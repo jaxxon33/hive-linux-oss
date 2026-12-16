@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardStatus, columnsThatFit, leadAfter, pageTarget, rangeLabel, splitOpen } from './carousel'
+import { cardStatus, columnsThatFit, firstShowing, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
 import type { TriageChannel, TriageThread } from './types'
 
 describe('project carousel', () => {
@@ -42,6 +42,20 @@ describe('project carousel', () => {
     expect(leadAfter(['a'], [], 'a', false)).toBeNull()
     expect(leadAfter([], ['x', 'y'], null, false)).toBe('x')
     expect(leadAfter(['a'], ['x'], 'a', false)).toBe('x')
+  })
+
+  it('keeps the selected project on screen, moving no further than needed', () => {
+    expect(firstShowing(-1, 2, 4)).toBe(2)
+    expect(firstShowing(3, 0, 4)).toBe(0)
+    expect(firstShowing(4, 0, 4)).toBe(1)
+    expect(firstShowing(1, 2, 4)).toBe(1)
+  })
+
+  it('skips projects with no threads to select', () => {
+    expect(nextWithThreads([2, 0, 0, 1], 0, 1)).toBe(3)
+    expect(nextWithThreads([2, 0, 0, 1], 3, -1)).toBe(0)
+    expect(nextWithThreads([2, 0], 0, 1)).toBeNull()
+    expect(nextWithThreads([0, 0, 1], -1, 1)).toBe(2)
   })
 
   it('keeps every project in exactly one place', () => {

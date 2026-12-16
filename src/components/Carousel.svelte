@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { columnsThatFit, leadAfter, pageTarget, rangeLabel } from '../lib/carousel'
+  import { columnsThatFit, firstShowing, leadAfter, nextWithThreads, pageTarget, rangeLabel } from '../lib/carousel'
   import { agentHolds, holderLine } from '../lib/desktop'
   import { hive } from '../lib/store.svelte'
   import { channelTitle } from '../lib/triage'
@@ -47,9 +47,11 @@
   function onscroll() {
     if (!track || !width || gliding) return
     const index = Math.max(0, Math.min(ids.length - 1, Math.round(track.scrollLeft / step())))
-    if (index === first) return
-    first = index
-    view.lead = ids[index] ?? null
+    if (index !== first) {
+      first = index
+      view.lead = ids[index] ?? null
+    }
+    dropHidden()
   }
   const page = (direction: -1 | 1) => show(pageTarget(first, columns, ids.length, direction))
 
@@ -57,17 +59,42 @@
   // Compare the order itself: live updates rebuild the list every few seconds without changing it.
   const order = $derived(ids.join('\n'))
   let before: string[] = []
+  /** The card the keys are on. Moving it on the page can drop its focus, so note it before updates. */
+  type Held = { root: string; channelId: string }
+  let held: Held | null = null
+  const cardOrder = $derived(channels.map((c) => `${c.channelId}:${hive.threadsIn(c.channelId).map((t) => t.rootId).join()}`).join('\n'))
+  $effect.pre(() => {
+    void cardOrder
+    void columns
+    held = holding()
+    void tick().then(() => (held = null))
+  })
   $effect(() => {
     const now = order ? order.split('\n') : []
     void columns
     if (!width) return
     view.lead = leadAfter(before.length ? before : now, now, view.lead, !single)
     before = now
+    const keep = held ?? holding()
     void tick().then(() => {
       clearTimeout(gliding)
       gliding = undefined
-      first = start()
+      first = firstShowing(keep ? ids.indexOf(keep.channelId) : -1, start(), columns)
+      view.lead = ids[first] ?? null
       scrollToIndex(first, false)
+    })
+  })
+  // New threads push the others down, and a moved card loses its focus: keep the selection on screen.
+  $effect(() => {
+    void cardOrder
+    void columns
+    const keep = held ?? holding()
+    if (!keep) return
+    void tick().then(() => {
+      const card = [...(track?.querySelectorAll<HTMLElement>('[data-root]') ?? [])].find((c) => c.dataset.root === keep.root)
+      if (!card || (document.activeElement !== card && document.activeElement !== document.body)) return
+      card.focus({ preventScroll: true })
+      reveal(card)
     })
   })
 
@@ -79,9 +106,40 @@
   /** Each project keeps its own place, also after opening a thread and coming back. */
   function remember(node: HTMLElement, channelId: string) {
     node.scrollTop = view.scroll[channelId] ?? 0
-    const save = () => (view.scroll[channelId] = node.scrollTop)
+    const save = () => {
+      view.scroll[channelId] = node.scrollTop
+      dropHidden()
+    }
     node.addEventListener('scroll', save, { passive: true })
     return { destroy: () => node.removeEventListener('scroll', save) }
+  }
+
+  function selected() {
+    const card = document.activeElement as HTMLElement | null
+    return card?.dataset.root && track?.contains(card) ? card : null
+  }
+  function projectOf(card: HTMLElement) {
+    return card.closest<HTMLElement>('.project')!.dataset.testid!.slice('project-'.length)
+  }
+  function holding(): Held | null {
+    const card = selected()
+    return card && { root: card.dataset.root!, channelId: projectOf(card) }
+  }
+  /** A card scrolled out of sight is no longer selected, so Enter cannot open what is not on screen. */
+  function dropHidden() {
+    const card = selected()
+    if (!card || gliding) return
+    const index = ids.indexOf(projectOf(card))
+    const at = card.getBoundingClientRect()
+    const column = card.closest('.threads')!.getBoundingClientRect()
+    if (index < first || index >= first + columns || at.bottom <= column.top || at.top >= column.bottom) card.blur()
+  }
+  function reveal(card: HTMLElement) {
+    const column = card.closest<HTMLElement>('.threads')!
+    const top = card.offsetTop - column.offsetTop
+    const bottom = top + card.offsetHeight
+    if (top < column.scrollTop) column.scrollTop = top - 4
+    else if (bottom > column.scrollTop + column.clientHeight) column.scrollTop = bottom - column.clientHeight + 4
   }
 
   // ←/→ browse projects and ↑/↓ their threads; Enter opens, like any focused button.
@@ -90,15 +148,12 @@
     const list = cards(index)
     const card = list[Math.min(row, list.length - 1)]
     if (!card) return
-    if (index < first) show(index)
-    else if (index >= first + columns) show(index - columns + 1)
+    const target = firstShowing(index, first, columns)
+    if (target !== first) show(target)
     card.focus({ preventScroll: true })
-    const column = card.closest<HTMLElement>('.threads')!
-    const top = card.offsetTop - column.offsetTop
-    const bottom = top + card.offsetHeight
-    if (top < column.scrollTop) column.scrollTop = top - 4
-    else if (bottom > column.scrollTop + column.clientHeight) column.scrollTop = bottom - column.clientHeight + 4
+    reveal(card)
   }
+  const threadCounts = () => ids.map((_, index) => cards(index).length)
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || hive.modal) return
     const key = e.key
@@ -111,10 +166,17 @@
     e.preventDefault()
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const direction = key === 'ArrowLeft' ? -1 : 1
-      if (row < 0) page(direction)
-      else if (index + direction >= 0 && index + direction < ids.length) focusCard(index + direction, row)
-    } else if (key === 'ArrowDown') focusCard(index < 0 ? first : index, row + 1)
-    else if (row > 0) focusCard(index, row - 1)
+      const next = row < 0 ? null : nextWithThreads(threadCounts(), index, direction)
+      if (next !== null) focusCard(next, row)
+      // Only working projects without threads lie that way: show them, with nothing selected.
+      else if (pageTarget(first, columns, ids.length, direction) !== first) {
+        if (row >= 0) focused!.blur()
+        page(direction)
+      }
+    } else if (key === 'ArrowDown') {
+      const from = index < 0 ? nextWithThreads(threadCounts(), first - 1, 1) : index
+      if (from !== null) focusCard(from, row + 1)
+    } else if (row > 0) focusCard(index, row - 1)
     else if (row === 0) column?.querySelector<HTMLElement>('.head')?.focus()
   }
 

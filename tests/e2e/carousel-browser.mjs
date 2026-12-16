@@ -109,6 +109,72 @@ try {
   assert.ok((await onScreen()).includes('date'), 'back returns to the same projects')
   await click('[aria-label="Previous projects"]')
 
+  // New activity moves projects: the selected card stays on screen, and Enter opens it.
+  const inView = () => exec('const c=document.activeElement;if(!c?.dataset.root)return false;const r=c.getBoundingClientRect(),l=document.querySelector(".lane").getBoundingClientRect(),t=c.closest(".threads").getBoundingClientRect();return r.left>=l.left-2&&r.right<=l.right+2&&r.top>=t.top-2&&r.bottom<=t.bottom+2')
+  const backHome = async () => { await press('escape'); await until('return !!document.querySelector(".lane")') }
+  const lead = async (id) => { while ((await exec('return document.querySelector("[aria-label=\\"Previous projects\\"]").disabled')) === false) { await click('[aria-label="Previous projects"]'); await wait(100) } for (let n = 0; n < 40 && (await onScreen())[0] !== id; n++) await wait(100); assert.equal((await onScreen())[0], id); await wait(800) }
+  await exec('window.savedThreads=window.threads;window.savedChannels=structuredClone(window.channels);window.savedEntries=window.entries')
+  const restore = async () => { await exec('window.threads=window.savedThreads;window.channels=structuredClone(window.savedChannels);window.entries=window.savedEntries;window.version=(window.version??0)+1'); await until('return [...document.querySelectorAll(".project")].map(p=>p.dataset.testid.slice(8)).join()==="buzz-ui,queue,general,shed,bee,date"&&[...document.querySelectorAll(".project [data-root]")].map(c=>c.dataset.root).sort().join()===window.savedThreads.map(t=>t.rootId).sort().join()', 'the fixture is back') }
+  await lead('buzz-ui')
+  await press('down'); for (let n = 0; n < 3; n++) await press('right')
+  assert.equal(await focused(), 'shed1')
+  await exec('window.channels.find(c=>c.channelId==="date").lastAt=new Date().toISOString();window.version=(window.version??0)+1')
+  await until('return document.querySelector(".project").dataset.testid==="project-date"', 'date is now the newest')
+  await wait(400)
+  assert.equal(await focused(), 'shed1', 'the selection survives the move')
+  assert.ok(await inView(), 'the selected card is still on screen')
+  // Its own project moving to the front moves the card on the page, which drops its focus.
+  await exec('window.channels.find(c=>c.channelId==="shed").lastAt=new Date(Date.now()+1000).toISOString();window.version++')
+  await until('return document.querySelector(".project").dataset.testid==="project-shed"', 'shed is now the newest')
+  await wait(400)
+  assert.equal(await focused(), 'shed1'); assert.ok(await inView())
+  await press('enter')
+  await until('return document.querySelector("[data-testid=thread-subject]")?.textContent.includes("Compare two kits")', 'Enter opens the selected thread')
+  await backHome(); await restore()
+
+  // Threads arriving above the selected card push it down, not out of sight.
+  await lead('buzz-ui')
+  for (let n = 0; n < 5; n++) await press('down')
+  assert.equal(await focused(), 'buzz-ui5')
+  await exec('window.threads=[...Array.from({length:6},(_,i)=>({...window.threads[0],rootId:"new"+i,lastId:"new"+i,lastAt:new Date().toISOString()})),...window.threads];window.version++')
+  await until('return !!document.querySelector("[data-testid=thread-new5]")')
+  await wait(400)
+  assert.equal(await focused(), 'buzz-ui5'); assert.ok(await inView(), 'still on screen below the new threads')
+
+  // Scrolled away by hand, a card is no longer selected: Enter opens nothing.
+  await exec('const t=document.querySelector("[data-testid=project-buzz-ui] .threads");t.scrollTop=t.scrollHeight')
+  await until('return document.activeElement===document.body', 'a card scrolled out of its column lets go')
+  await press('enter'); await wait(300)
+  assert.ok(await exec('return !!document.querySelector(".lane")'), 'Enter stays on home')
+  await restore()
+  await exec('document.querySelector("[data-testid=project-buzz-ui] .threads").scrollTop=0'); await wait(100)
+  await press('down'); assert.equal(await focused(), 'buzz-ui1')
+  await exec('const l=document.querySelector(".lane");l.scrollTo({left:l.scrollWidth,behavior:"instant"})')
+  await until('return document.activeElement===document.body', 'a project scrolled away lets go')
+  await lead('buzz-ui')
+
+  // A project with a working agent and no threads yet does not stop the arrows.
+  await exec('window.threads=window.threads.filter(t=>t.channelId!=="queue");window.entries=[{...window.entries[0],channelId:"queue",rootId:"elsewhere"}];window.version++')
+  await until('return document.querySelectorAll("[data-testid=project-queue] .thread-card").length===0&&!!document.querySelector("[data-testid=project-queue][data-working]")', 'queue is working with nothing open')
+  await press('down'); assert.equal(await focused(), 'buzz-ui1')
+  await press('right'); assert.equal(await focused(), 'general1', 'right crosses the empty project')
+  await press('left'); assert.equal(await focused(), 'buzz-ui1', 'and left crosses back')
+  // Empty at the far end: still reachable, with nothing selected there.
+  await exec('window.threads=window.threads.filter(t=>t.channelId!=="date"&&t.channelId!=="bee");window.entries=["queue","bee","date"].map(c=>({...window.entries[0],channelId:c,rootId:"elsewhere"}));window.version++')
+  await until('return document.querySelectorAll("[data-testid=project-date] .thread-card, [data-testid=project-bee] .thread-card").length===0')
+  for (let n = 0; n < 2; n++) await press('right')
+  assert.equal(await focused(), 'shed1')
+  await press('right')
+  await until('return document.querySelector("[aria-label=\\"Next projects\\"]").disabled', 'the last, empty project comes on screen')
+  assert.equal(await focused(), null)
+  // Empty in front: down starts at the first thread there is.
+  await restore(); await lead('buzz-ui')
+  await exec('window.threads=window.threads.filter(t=>t.channelId!=="buzz-ui");window.version++')
+  await until('return document.querySelectorAll("[data-testid=project-buzz-ui] .thread-card").length===0')
+  await exec('document.activeElement.blur()')
+  await press('down'); assert.equal(await focused(), 'queue1')
+  await restore(); await lead('buzz-ui')
+
   // Each project keeps its place after opening a thread.
   await exec('document.querySelector("[data-testid=project-buzz-ui] .threads").scrollTop=300')
   await wait(100)
@@ -163,12 +229,12 @@ try {
   assert.equal(await exec('return document.documentElement.scrollWidth<=innerWidth'), true, 'no sideways page scroll')
 
   // New activity reorders projects: the phone stays on the one being read.
-  await exec('const c=window.channels.find(c=>c.channelId==="shed");c.lastAt=new Date().toISOString();window.version=1')
+  await exec('const c=window.channels.find(c=>c.channelId==="shed");c.lastAt=new Date().toISOString();window.version=1001')
   await until('return document.querySelector("[role=tab]").dataset.testid==="tab-shed"', 'shed is now the newest')
   await showing(['buzz-ui'], 'still on the project being read')
   // Settling its last thread moves on to a neighbour.
   await click('[data-testid=tab-shed]'); await showing(['shed'])
-  await exec('window.threads=window.threads.filter(t=>t.channelId!=="shed");window.version=2')
+  await exec('window.threads=window.threads.filter(t=>t.channelId!=="shed");window.version=1002')
   await until('return !document.querySelector("[data-testid=tab-shed]")')
   await showing(['buzz-ui'], 'the next project takes its place')
 
@@ -184,7 +250,7 @@ try {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   assert.equal(await exec('return getComputedStyle(document.querySelector(".working-bars rect")).animationName'), 'none')
   // Nothing open at all still leaves a way to every project.
-  await exec('window.threads=[];window.entries=[];window.version=3')
+  await exec('window.threads=[];window.entries=[];window.version=1003')
   await until('return !document.querySelector(".project")')
   assert.ok(await exec('return /Nothing open/.test(document.querySelector(".carousel").textContent)&&!!document.querySelector("[data-testid=all-projects]")'))
   console.log(`PASS: ${perPage} columns on desktop; paging, keyboard, swipe, tabs; place kept per project; reorder and close; All projects; short screens. Shots in ${SHOTS}`)
