@@ -22,8 +22,8 @@
           stroke-dasharray={ring.kind === 'blocked' ? '100 0' : `${ring.fraction * 100} 100`} />
         {#if ring.kind === 'used' && ring.pace !== null}
           <g class="pace" data-testid="pace-tick" transform="rotate({Math.min(1, Math.max(0, ring.pace)) * 360} 18 18)">
-            <line class="edge" x1="29.25" y1="18" x2="36" y2="18" />
-            <line class="mark" x1="30" y1="18" x2="35.4" y2="18" />
+            <line class="edge" x1="29.25" y1="18" x2="38.6" y2="18" />
+            <line class="mark" x1="30" y1="18" x2="38" y2="18" />
           </g>
         {/if}
       </svg>
@@ -49,7 +49,8 @@
   .agent-working .badge::before { content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none;
     background:radial-gradient(circle closest-side, transparent 48%, rgb(255 255 255 / 0.85));
     animation:agent-glow 1.1s ease-in-out infinite alternate; }
-  .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; }
+  /* The pace tick sticks out past the ring (Paul, 2026-12-16), so the svg must not clip it. */
+  .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; overflow:visible; }
   .quota circle { fill:none; stroke-width:3; }
   .quota .pace .edge { stroke:rgb(0 0 0 / 0.8); stroke-width:3.5; }
   .quota .pace .mark { stroke:white; stroke-width:2; }
