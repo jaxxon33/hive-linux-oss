@@ -13,6 +13,9 @@
   const GAP = 12
   const MIN_COLUMN = 300
   let width = $state(0)
+  let laneHeight = $state(0)
+  let windowHeight = $state(0)
+  let section: HTMLElement | undefined = $state()
   let first = $state(0)
   let track: HTMLDivElement | undefined = $state()
   let tabs: HTMLDivElement | undefined = $state()
@@ -59,8 +62,8 @@
   // Compare the order itself: live updates rebuild the list every few seconds without changing it.
   const order = $derived(ids.join('\n'))
   let before: string[] = []
-  /** The card the keys are on. Moving it on the page can drop its focus, so note it before updates. */
-  type Held = { root: string; channelId: string }
+  /** The card the keys are on, or the project heading when `root` is null. Moving it on the page can drop its focus, so note it before updates. */
+  type Held = { root: string | null; channelId: string }
   let held: Held | null = null
   const cardOrder = $derived(channels.map((c) => `${c.channelId}:${hive.threadsIn(c.channelId).map((t) => t.rootId).join()}`).join('\n'))
   $effect.pre(() => {
@@ -84,17 +87,21 @@
       scrollToIndex(first, false)
     })
   })
-  // New threads push the others down, and a moved card loses its focus: keep the selection on screen.
+  // New threads push the others down, a smaller window cuts them off, and a moved card loses its focus: keep the selection on screen.
   $effect(() => {
     void cardOrder
     void columns
+    void width
+    void laneHeight
+    void windowHeight
     const keep = held ?? holding()
     if (!keep) return
     void tick().then(() => {
-      const card = [...(track?.querySelectorAll<HTMLElement>('[data-root]') ?? [])].find((c) => c.dataset.root === keep.root)
-      if (!card || (document.activeElement !== card && document.activeElement !== document.body)) return
-      card.focus({ preventScroll: true })
-      reveal(card)
+      const index = ids.indexOf(keep.channelId)
+      const item = keep.root === null ? heading(index) : cards(index).find((c) => c.dataset.root === keep.root)
+      if (!item || (document.activeElement !== item && document.activeElement !== document.body)) return
+      item.focus({ preventScroll: true })
+      reveal(item)
     })
   })
 
@@ -115,43 +122,67 @@
   }
 
   function selected() {
-    const card = document.activeElement as HTMLElement | null
-    return card?.dataset.root && track?.contains(card) ? card : null
+    const item = document.activeElement as HTMLElement | null
+    return item?.matches('[data-root], .head') && track?.contains(item) ? item : null
   }
-  function projectOf(card: HTMLElement) {
-    return card.closest<HTMLElement>('.project')!.dataset.testid!.slice('project-'.length)
+  function projectOf(item: HTMLElement) {
+    return item.closest<HTMLElement>('.project')!.dataset.testid!.slice('project-'.length)
   }
   function holding(): Held | null {
-    const card = selected()
-    return card && { root: card.dataset.root!, channelId: projectOf(card) }
+    const item = selected()
+    return item && { root: item.dataset.root ?? null, channelId: projectOf(item) }
   }
-  /** A card scrolled out of sight is no longer selected, so Enter cannot open what is not on screen. */
+  /** Home scrolls as a whole in a short window. */
+  const home = () => section?.closest<HTMLElement>('.screen')
+  function onScreen(item: HTMLElement) {
+    const index = ids.indexOf(projectOf(item))
+    if (index < first || index >= first + columns) return false
+    const at = item.getBoundingClientRect()
+    const around = [item.closest('.threads'), home()].flatMap((e) => (e ? [e.getBoundingClientRect()] : []))
+    const top = Math.max(0, ...around.map((r) => r.top))
+    const bottom = Math.min(innerHeight, ...around.map((r) => r.bottom))
+    // A sliver at the edge is not enough to see what Enter would open.
+    return Math.min(at.bottom, bottom) - Math.max(at.top, top) >= Math.min(16, at.height)
+  }
+  /** Scrolled out of sight, a card or heading is no longer selected. */
   function dropHidden() {
-    const card = selected()
-    if (!card || gliding) return
-    const index = ids.indexOf(projectOf(card))
-    const at = card.getBoundingClientRect()
-    const column = card.closest('.threads')!.getBoundingClientRect()
-    if (index < first || index >= first + columns || at.bottom <= column.top || at.top >= column.bottom) card.blur()
+    const item = selected()
+    if (item && !gliding && !onScreen(item)) item.blur()
   }
-  function reveal(card: HTMLElement) {
-    const column = card.closest<HTMLElement>('.threads')!
-    const top = card.offsetTop - column.offsetTop
-    const bottom = top + card.offsetHeight
-    if (top < column.scrollTop) column.scrollTop = top - 4
-    else if (bottom > column.scrollTop + column.clientHeight) column.scrollTop = bottom - column.clientHeight + 4
+  /** Whatever moved it, Enter never opens what is not on screen. */
+  function guardHidden(e: KeyboardEvent) {
+    const item = e.key === 'Enter' || e.key === ' ' ? selected() : null
+    if (!item || onScreen(item)) return
+    e.preventDefault()
+    e.stopPropagation()
+    item.blur()
+  }
+  function reveal(item: HTMLElement) {
+    const column = item.closest<HTMLElement>('.threads')
+    if (column) scrollInto(column, item)
+    const page = home()
+    if (page) scrollInto(page, item)
+  }
+  function scrollInto(box: HTMLElement, item: HTMLElement) {
+    const at = item.getBoundingClientRect()
+    const view = box.getBoundingClientRect()
+    if (at.top < view.top) box.scrollTop += at.top - view.top - 4
+    else if (at.bottom > view.bottom) box.scrollTop += at.bottom - view.bottom + 4
   }
 
   // ←/→ browse projects and ↑/↓ their threads; Enter opens, like any focused button.
   const cards = (index: number) => [...(track?.children[index]?.querySelectorAll<HTMLElement>('[data-root]') ?? [])]
+  const heading = (index: number) => track?.children[index]?.querySelector<HTMLElement>('.head')
   function focusCard(index: number, row: number) {
     const list = cards(index)
-    const card = list[Math.min(row, list.length - 1)]
-    if (!card) return
+    focusItem(index, list[Math.min(row, list.length - 1)])
+  }
+  function focusItem(index: number, item: HTMLElement | null | undefined) {
+    if (!item) return
     const target = firstShowing(index, first, columns)
     if (target !== first) show(target)
-    card.focus({ preventScroll: true })
-    reveal(card)
+    item.focus({ preventScroll: true })
+    reveal(item)
   }
   const threadCounts = () => ids.map((_, index) => cards(index).length)
   function onkeydown(e: KeyboardEvent) {
@@ -168,6 +199,8 @@
       const direction = key === 'ArrowLeft' ? -1 : 1
       const next = row < 0 ? null : nextWithThreads(threadCounts(), index, direction)
       if (next !== null) focusCard(next, row)
+      // Every project has a heading, so from one the arrows go to the next one.
+      else if (index >= 0 && row < 0) focusItem(index + direction, heading(index + direction))
       // Only working projects without threads lie that way: show them, with nothing selected.
       else if (pageTarget(first, columns, ids.length, direction) !== first) {
         if (row >= 0) focused!.blur()
@@ -177,10 +210,17 @@
       const from = index < 0 ? nextWithThreads(threadCounts(), first - 1, 1) : index
       if (from !== null) focusCard(from, row + 1)
     } else if (row > 0) focusCard(index, row - 1)
-    else if (row === 0) column?.querySelector<HTMLElement>('.head')?.focus()
+    else if (row === 0) focusItem(index, heading(index))
   }
 
-  onMount(() => () => clearTimeout(gliding))
+  onMount(() => {
+    const page = home()
+    page?.addEventListener('scroll', dropHidden, { passive: true })
+    return () => {
+      clearTimeout(gliding)
+      page?.removeEventListener('scroll', dropHidden)
+    }
+  })
   const openProject = (channelId: string) => hive.go({ name: 'channel', channelId })
   const described = (c: TriageChannel) => {
     const { fresh, backlog } = hive.stats(c.channelId)
@@ -188,7 +228,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} bind:innerHeight={windowHeight} />
 
 {#snippet grid()}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>{/snippet}
 {#snippet counts(c: TriageChannel)}
@@ -198,7 +238,7 @@
   {#if hive.working({ channelId: c.channelId })}<WorkingBars />{/if}
 {/snippet}
 
-<section class="carousel" aria-label="Projects" bind:clientWidth={width}>
+<section class="carousel" aria-label="Projects" bind:this={section} bind:clientWidth={width} onkeydowncapture={guardHidden}>
   <div class="strip">
     <button class="btn all" aria-label="All projects" data-testid="all-projects" onclick={() => hive.go({ name: 'projects' })}>{@render grid()}{#if !single}All projects{/if}</button>
     {#if hive.desktop}
@@ -233,7 +273,7 @@
   {/if}
   <!-- Wait for the width: cards wrap differently in another size, which would move each project's place. -->
   {#if width}
-  <div class="lane" role="group" aria-label="Open projects" class:single bind:this={track} {onscroll} onscrollend={settle} onpointerdown={settle} onwheel={settle} style="--columns:{columns};--gap:{GAP}px">
+  <div class="lane" role="group" aria-label="Open projects" class:single bind:this={track} bind:clientHeight={laneHeight} {onscroll} onscrollend={settle} onpointerdown={settle} onwheel={settle} style="--columns:{columns};--gap:{GAP}px">
     {#each channels as c (c.channelId)}
       {@const threads = hive.threadsIn(c.channelId)}
       <section class="project" aria-label={channelTitle(c)} data-testid="project-{c.channelId}" data-working={hive.working({ channelId: c.channelId }) ? 'true' : undefined}>

@@ -141,6 +141,57 @@ try {
   await wait(400)
   assert.equal(await focused(), 'buzz-ui5'); assert.ok(await inView(), 'still on screen below the new threads')
 
+  // A shorter window cuts the column off: the selected card scrolls back into sight, and Enter opens it.
+  await restore(); await lead('buzz-ui')
+  const inWindow = () => exec('const c=document.activeElement;if(!c?.matches("[data-root], .head"))return false;const r=c.getBoundingClientRect(),t=c.closest(".threads")?.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&(!t||r.top>=t.top-2&&r.bottom<=t.bottom+2)')
+  const top = async () => { await exec('document.activeElement.blur();document.querySelector("[data-testid=project-buzz-ui] .threads").scrollTop=0;document.querySelector(".home").scrollTop=0'); await wait(100) }
+  await size(1400, 900); await top()
+  for (let n = 0; n < 5; n++) await press('down')
+  assert.equal(await focused(), 'buzz-ui5')
+  for (const height of [600, 380]) {
+    await size(1400, height); await wait(1000)
+    assert.equal(await focused(), 'buzz-ui5'); assert.ok(await inWindow(), `the selected card is on screen at height ${height}`)
+  }
+  // Scrolling all of Home away from it lets go of the card.
+  await exec('const h=document.querySelector(".home");h.scrollTop=0')
+  await until('return document.activeElement===document.body', 'a card below the window lets go')
+  await size(1400, 600); await lead('buzz-ui'); await top()
+  for (let n = 0; n < 5; n++) await press('down')
+  await size(1400, 900); await size(1400, 600); await wait(1000)
+  await press('enter')
+  await until('return document.querySelector("[data-testid=thread-subject]")?.textContent.includes("Finished job 2")', 'Enter opens the card on screen')
+  await backHome(); await size(1400, 900); await lead('buzz-ui'); await top()
+
+  // From a project's heading the arrows go to the next heading, so it never stays behind off screen.
+  const headed = () => exec('const c=document.activeElement;return c?.matches(".head")?c.closest(".project").dataset.testid.slice(8):null')
+  await press('down'); await press('up'); assert.equal(await headed(), 'buzz-ui')
+  for (const id of ['queue', 'general', 'shed', 'bee', 'date', 'date']) {
+    await press('right'); await wait(900)
+    assert.equal(await headed(), id); assert.ok(await inWindow(), `the heading of ${id} is on screen`)
+  }
+  await press('enter')
+  await until('return document.querySelector("h1").textContent==="#date"||document.querySelector("h1").textContent.includes("date")', 'Enter opens the project on screen')
+  await backHome()
+  // New activity moves its project: the heading keeps the keys and stays on screen.
+  await lead('buzz-ui'); await press('down'); await press('up'); assert.equal(await headed(), 'buzz-ui')
+  for (let n = 0; n < 3; n++) await press('right')
+  await wait(900); assert.equal(await headed(), 'shed')
+  for (const id of ['date', 'shed']) {
+    await exec(`window.channels.find(c=>c.channelId==="${id}").lastAt=new Date(Date.now()+${id === 'shed' ? 2000 : 1000}).toISOString();window.version=(window.version??0)+1`)
+    await until(`return document.querySelector(".project").dataset.testid==="project-${id}"`)
+    await wait(400)
+    assert.equal(await headed(), 'shed'); assert.ok(await inWindow(), 'the heading is still on screen')
+  }
+  // Paged away by hand, it lets go, and Enter opens nothing.
+  await restore(); await lead('buzz-ui'); await top()
+  await press('down'); await press('up'); assert.equal(await headed(), 'buzz-ui')
+  await exec('const l=document.querySelector(".lane");l.scrollTo({left:l.scrollWidth,behavior:"instant"})')
+  await until('return document.activeElement===document.body', 'a heading scrolled away lets go')
+  await press('enter'); await wait(300)
+  assert.ok(await exec('return !!document.querySelector(".lane")'), 'Enter stays on home')
+  await size(1280, 900); await lead('buzz-ui')
+  for (let n = 0; n < 5; n++) await press('down')
+
   // Scrolled away by hand, a card is no longer selected: Enter opens nothing.
   await exec('const t=document.querySelector("[data-testid=project-buzz-ui] .threads");t.scrollTop=t.scrollHeight')
   await until('return document.activeElement===document.body', 'a card scrolled out of its column lets go')
