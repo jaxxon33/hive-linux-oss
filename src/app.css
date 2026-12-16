@@ -222,7 +222,8 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
   .actions .card { padding: 0; background: none; border: 0; gap: 8px; }
   .actions .card > .row > b, .actions .card > .row > .spacer { display: none; }
   .actions .card > .row { gap: 8px; }
-  .actions .tiles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* Give the border glow room without moving the controls above it. */
+  .actions .tiles { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 6px; margin-top: -6px; }
   /* The action bar scrolls and would clip the Snooze menu: show it as a sheet
      along the bottom of the screen instead. */
   .snooze-menu { position: fixed; top: auto; left: 10px; right: 10px; bottom: 10px; }
