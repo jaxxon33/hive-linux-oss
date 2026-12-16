@@ -192,7 +192,7 @@ async function main() {
   await exec(`localStorage.setItem('hive.lastRead.${'1'.repeat(64)}', 'e1')`)
   await clickText('.project .head', '#buzz-ui')
   await waitText('Long thread to read')
-  await clickText('.thread-card', 'Long thread')
+  await clickText('.thread-card .name', 'Long thread')
   await waitSel('[data-testid=messages] [data-event]')
   await waitSel('[data-testid=settle]')
   await waitFor(async () => (await exec('return document.querySelector("[data-testid=settle]").innerText')).includes('newer below'), 'newer-below hint')
@@ -273,7 +273,7 @@ async function main() {
 
   // ---- accept a suggested settlement (owner-only, NIP-98) ----
   await clickText('.project .head', '#hive-desktop')
-  await clickText('.thread-card', 'Suggested close')
+  await clickText('.thread-card .name', 'Suggested close')
   await waitText('Fizz suggests settle: finished')
   await waitFor(async () => !(await exec('return [...document.querySelectorAll("button")].find(b=>b.innerText.startsWith("Accept suggested")).disabled')), 'accept enabled')
   await clickText('button', 'Accept suggested settlement')
@@ -322,8 +322,12 @@ async function main() {
   await waitSel('[data-testid=composer-text]')
   await shot('09-first-thread')
   await key('')
-  await waitFor(async () => (await bodyText()).includes('#Linux Hive') || (await bodyText()).includes('Linux Hive'), 'new project on the hive')
-  check('the new project appears on the hive after refresh', true)
+  // Nothing is open in it yet, so it is under All projects rather than a column.
+  await waitFor(async () => {
+    if (await exists('[data-testid=all-projects]')) await exec('document.querySelector("[data-testid=all-projects]").click()')
+    return exec('return [...document.querySelectorAll(".project-row")].some(r=>r.innerText.includes("Linux Hive"))')
+  }, 'new project in All projects')
+  check('the new project appears in All projects after refresh', true)
 
   // ---- remove the signing identity ----
   await click('button[aria-label=Settings]')
