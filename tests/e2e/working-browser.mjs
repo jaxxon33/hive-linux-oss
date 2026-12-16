@@ -65,12 +65,16 @@ try {
    const tile=document.querySelector('[data-testid="recipient-${alpha}"]')
    const glow=getComputedStyle(tile.querySelector('.badge'),'::before')
    return {animation:glow.animationName,background:glow.backgroundImage,label:tile.getAttribute('aria-label'),
+     halo:getComputedStyle(tile).boxShadow, border:getComputedStyle(tile).borderColor,
      fill:getComputedStyle(tile).backgroundColor, working:tile.querySelector('.working')?.textContent,
      arc:tile.querySelector('.arc')?.getAttribute('stroke-dasharray'), tick:!!tile.querySelector('.pace')}
  `)
  await until(`return !!document.querySelector('[data-testid="recipient-${alpha}"] .pace')`)
  const glow=await readTile()
  assert.notEqual(glow.fill,await exec(`return getComputedStyle(document.querySelector('[data-testid="recipient-${beta}"]')).backgroundColor`))
+ assert.match(glow.halo,/inset/)
+ assert.ok(glow.halo.includes(glow.border))
+ assert.equal(await exec(`return getComputedStyle(document.querySelector('[data-testid="recipient-${beta}"]')).boxShadow`),'none')
  assert.ok(glow.arc && glow.tick)
  assert.notEqual(glow.animation,'none')
  assert.match(glow.background,/radial-gradient/)
@@ -79,6 +83,7 @@ try {
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Emulation.setEmulatedMedia',params:{features:[{name:'prefers-reduced-motion',value:'reduce'}]}})
  const steady=await readTile()
  assert.equal(steady.animation,'none')
+ assert.equal(steady.halo,glow.halo)
  assert.equal(steady.background,glow.background)
  assert.equal(steady.arc,glow.arc)
  assert.ok(steady.tick)
@@ -91,6 +96,8 @@ try {
  await until('return !document.querySelector(".agent-working")');
  const idle=await readTile()
  assert.equal(idle.background,'none')
+ assert.equal(idle.halo,'none')
+ assert.notEqual(idle.border,glow.border)
  assert.equal(idle.fill,glow.fill)
  assert.equal(idle.arc,glow.arc)
  assert.ok(idle.tick)
