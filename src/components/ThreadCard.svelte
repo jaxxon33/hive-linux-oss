@@ -49,7 +49,7 @@
   .thread-card { display: grid; gap: 4px; align-content: start; width: 100%; min-width: 0; padding: 12px 14px; text-align: left;
     background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
   .thread-card:hover { border-color: var(--muted); }
-  /* Paul (2026-10-09, 2026-12-16): work in progress must stand out, so the whole border glows. */
+  /* Work in progress must stand out, so the whole border glows. */
   .thread-card.working { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 8px var(--accent), inset 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent); }
   .thread-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; min-width: 0; }
