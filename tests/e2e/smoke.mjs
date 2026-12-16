@@ -328,6 +328,8 @@ async function main() {
     return exec('return [...document.querySelectorAll(".project-row")].some(r=>r.innerText.includes("Linux Hive"))')
   }, 'new project in All projects')
   check('the new project appears in All projects after refresh', true)
+  await clickText('button', '← Back')
+  await waitSel('[data-testid=all-projects]')
 
   // ---- remove the signing identity ----
   await click('button[aria-label=Settings]')
