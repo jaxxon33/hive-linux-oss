@@ -58,13 +58,13 @@ function fixtures() {
     ],
     members: {
       '11111111-1111-4111-8111-111111111111': [
-        { pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '2026-09-04 00:00:00+00' },
+        { pubkey: OWNER, role: 'owner', label: 'Owner', joinedAt: '2026-09-04 00:00:00+00' },
         { pubkey: AGENT_A, role: 'bot', label: 'Alpha Bee', joinedAt: '2026-09-04 00:00:00+00' },
         { pubkey: AGENT_B, role: 'bot', label: 'Beta Bee', joinedAt: '2026-09-04 00:00:00+00' },
         { pubkey: 'nope', role: 'bot', label: 'Broken', joinedAt: '' },
       ],
       '22222222-2222-4222-8222-222222222222': [
-        { pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '' },
+        { pubkey: OWNER, role: 'owner', label: 'Owner', joinedAt: '' },
         { pubkey: AGENT_A, role: 'bot', label: 'Alpha Bee', joinedAt: '' },
       ],
     },
@@ -82,10 +82,10 @@ function fixtures() {
   // The long thread: tall messages so reading needs scrolling; one has a screenshot.
   state.events[R('1')] = Array.from({ length: 12 }, (_, i) => ({
     id: i === 11 ? 'e12' : 'e' + (i + 1),
-    label: i === 0 ? 'Paul' : 'Alpha Bee',
+    label: i === 0 ? 'Owner' : 'Alpha Bee',
     ...(i === 0 ? { pubkey: OWNER } : {}),
     createdAt: hoursAgo(12 - i),
-    content: `Message ${i + 1} @Paul\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : ''),
+    content: `Message ${i + 1} @Owner\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : ''),
     mentionsOwner: i % 3 === 0,
     ...(i === 4 ? { images: [`https://${MEDIA_HOST}/media/${SHA}.png`] } : {}),
   }))
@@ -277,20 +277,20 @@ async function handle(req, res) {
         const h = tag('h')[1]
         if (S.channels.some((c) => c.channelId === h)) return json(res, 200, { accepted: false, event_id: ev.id, message: 'duplicate: channel already exists' })
         S.channels.push({ channelId: h, channelName: tag('name')[1], channelType: 'stream', status: 'settled', lastAt: new Date().toISOString(), counts: { needs_you: 0, in_flight: 0, snoozed: 0, settled: 0 } })
-        S.members[h] = [{ pubkey: OWNER, role: 'owner', label: 'Paul', joinedAt: '' }]
+        S.members[h] = [{ pubkey: OWNER, role: 'owner', label: 'Owner', joinedAt: '' }]
       } else if (ev.kind === 9000) {
         const h = tag('h')[1]; const p = tag('p')[1]
         S.members[h]?.push({ pubkey: p, role: 'bot', label: p === AGENT_A ? 'Alpha Bee' : 'Beta Bee', joinedAt: '' })
       } else if (ev.kind === 9) {
         const h = tag('h')[1]; const e = ev.tags.find((t) => t[0] === 'e' && t[3] === 'reply')
-        const out = { id: ev.id, pubkey: ev.pubkey, label: 'Paul', createdAt: new Date(ev.created_at * 1000).toISOString(), content: ev.content, mentionsOwner: false }
+        const out = { id: ev.id, pubkey: ev.pubkey, label: 'Owner', createdAt: new Date(ev.created_at * 1000).toISOString(), content: ev.content, mentionsOwner: false }
         if (e) {
           (S.events[e[1]] ??= []).push(out)
           const t = S.threads.find((t) => t.rootId === e[1]); if (t) { t.lastId = ev.id; t.lastAt = out.createdAt; t.count++ }
         } else {
           S.events[ev.id] = [out]
           const ch = S.channels.find((c) => c.channelId === h)
-          S.threads.push({ rootId: ev.id, channelId: h, channelName: ch?.channelName ?? '?', channelType: 'stream', rootAt: out.createdAt, rootSnippet: ev.content.slice(0, 60), lastId: ev.id, lastAt: out.createdAt, lastLabel: 'Paul', lastSnippet: ev.content.slice(0, 60), status: 'in_flight', count: 1 })
+          S.threads.push({ rootId: ev.id, channelId: h, channelName: ch?.channelName ?? '?', channelType: 'stream', rootAt: out.createdAt, rootSnippet: ev.content.slice(0, 60), lastId: ev.id, lastAt: out.createdAt, lastLabel: 'Owner', lastSnippet: ev.content.slice(0, 60), status: 'in_flight', count: 1 })
         }
       }
       S.relayEvents.push(ev)

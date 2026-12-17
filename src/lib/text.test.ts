@@ -23,9 +23,9 @@ describe('inlineSegments', () => {
 
 describe('withMentions', () => {
   it('marks @names, preferring longer known names', () => {
-    const s = withMentions(inlineSegments('hi @Paul and @Big Bee, @other'), ['Paul', 'Big Bee'])
+    const s = withMentions(inlineSegments('hi @Owner and @Big Bee, @other'), ['Owner', 'Big Bee'])
     const mentions = s.filter((x) => x.type === 'mention').map((x) => x.text)
-    expect(mentions).toEqual(['@Paul', '@Big Bee', '@other'])
+    expect(mentions).toEqual(['@Owner', '@Big Bee', '@other'])
   })
   it('does not treat an email address as a mention', () => {
     const s = withMentions(inlineSegments('mail me@example.com'), ['example'])

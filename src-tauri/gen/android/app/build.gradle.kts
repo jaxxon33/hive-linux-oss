@@ -5,7 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("rust")
-    // Reads app/google-services.json (not in git; copied from ~/.secrets/hive2-fcm on ag).
+    // Reads app/google-services.json (not in git).
     id("com.google.gms.google-services")
 }
 

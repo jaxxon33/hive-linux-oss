@@ -18,5 +18,5 @@ keystore.properties
 
 /.tauri
 /tauri.settings.gradle
-# Firebase config for this phone app; kept in ~/.secrets/hive2-fcm on ag.
+# Firebase config for this phone app; never commit it.
 /app/google-services.json

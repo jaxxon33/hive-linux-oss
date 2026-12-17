@@ -39,7 +39,7 @@ async function until(expression) {
   for(let n=0;n<80;n++){if(await evaluate(expression))return;await delay(100)}
   throw Error('UI condition failed: '+expression)
 }
-const CH='72b2fcb1-94d6-469b-8915-395255b50b4a'
+const CH='33333333-3333-4333-8333-333333333333'
 const ROOT='1'.repeat(64), ASK='2'.repeat(64), CARD='e'.repeat(64)
 const OWNER='a'.repeat(64), AGENT='d'.repeat(64)
 const ROUTINE_ID='eeeeeeee-eeee-8eee-aeee-eeeeeeeeeeee'

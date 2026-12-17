@@ -1,5 +1,5 @@
 // Real Svelte UI with an IPC fixture: Settle shows an Undo toast that reverses
-// it, and a settle suggestion is not offered while an agent waits on Paul.
+// it, and a settle suggestion is not offered while an agent waits on the owner.
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
