@@ -23,7 +23,7 @@
   const LIMIT = 32_000
 
   let attachments = $state<Attachment[]>([])
-  // Thumbnails of images attached on this screen, keyed by sha256, so Paul
+  // Thumbnails of images attached on this screen, keyed by sha256, so the owner
   // sees the photo before sending (2026-11-22). Drafts reopened later show the
   // name only: their bytes are already on the server.
   let thumbs = $state<Record<string, string>>({})
@@ -50,7 +50,7 @@
   let confirmEdit = $state(false)
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let field: HTMLTextAreaElement | undefined = $state()
-  // Add people who are not in the project yet, from the tiles (Paul, 2026-11-20).
+  // Add people who are not in the project yet, from the tiles (2026-11-20).
   let adding = $state(false)
   let addLoading = $state(false)
   let addBusy = $state(false)
@@ -249,7 +249,7 @@
     await attachFiles(files)
   }
 
-  // Images on the clipboard attach like picked photos (Paul, 2026-11-19); text
+  // Images on the clipboard attach like picked photos (2026-11-19); text
   // pastes stay a plain text edit.
   function onpaste(e: ClipboardEvent) {
     const files = pastedFiles(e.clipboardData)
@@ -285,7 +285,7 @@
         {prompt.label}
       </button>
     {/each}
-    <!-- Send sits top right, like the Apple apps (Paul, 2026-10-11). -->
+    <!-- Send sits top right, like the Apple apps (2026-10-11). -->
     <button class="btn primary" data-testid="send" disabled={!(canSend || (pending && !busy && !uploading))} onclick={send}>
       {pending ? 'Retry Send' : 'Send'}
     </button>

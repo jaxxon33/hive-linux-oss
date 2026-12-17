@@ -1,6 +1,6 @@
 // Composer clipboard handling: a small, pure decision so the paste path is unit-testable
 // (the app has no DOM test environment). Images on the clipboard attach like picked
-// photos; text-only pastes are left for the browser's default text edit. (Paul, 2026-11-19.)
+// photos; text-only pastes are left for the browser's default text edit. (2026-11-19.)
 
 /// Returns the files a paste should attach, normalising unnamed clipboard images
 /// (e.g. a wl-copy screenshot with no filename). Empty array means "let the default

@@ -39,7 +39,7 @@ export interface Proposal {
   verdict: string
   reason: string
   stale: boolean
-  /** An agent's question or review still waits on Paul: settling is not offered. */
+  /** An agent's question or review still waits on the owner: settling is not offered. */
   blocked?: boolean
 }
 

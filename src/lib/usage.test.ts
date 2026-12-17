@@ -39,7 +39,7 @@ describe('header providers', () => {
     expect(headline(provider('cursor', [m('Other Models'), m('Cursor Models')]))?.label).toBe('Cursor Models')
     expect(headline(provider('codex', [m('weird')]))?.label).toBe('weird')
   })
-  it('headlines the longest metered window (Paul, 2026-10-07)', () => {
+  it('headlines the longest metered window (2026-10-07)', () => {
     const w = (label: string, value: number, windowSeconds: number): UsageMetric => ({ label, value, unit: 'percent', windowSeconds })
     expect(headline(provider('claude-code', [w('5h window', 16, 18000), w('Weekly', 61, 604800), w('Weekly · Opus', 70, 604800)]))?.label).toBe('Weekly')
     expect(headline(provider('codex', [w('5h window', 39, 18000), w('1wk window', 19, 604800)]))?.label).toBe('1wk window')

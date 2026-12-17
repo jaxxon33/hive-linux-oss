@@ -87,9 +87,9 @@ export function settleItem(thread: { rootId: string; lastId: string; lastAt: str
 }
 
 /**
- * Paul (2026-10-17): a thread opens at the first message he hasn't read, so a
+ * Owner request (2026-10-17): a thread opens at the first message they haven't read, so a
  * long thread no longer starts at the top. Read means reached on this device
- * (saved per thread) or before one of his own messages. With nothing known to
+ * (saved per thread) or before one of their own messages. With nothing known to
  * be read, it opens at the newest message. (Port of ThreadOpenPosition.swift.)
  */
 /** The message to scroll to the top of the viewport; at the end of a thread the scroll stops at the bottom. */

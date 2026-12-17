@@ -165,7 +165,7 @@ mod tests {
     use super::*;
 
     const ID: &str = "6227e142-2c01-444e-a186-bca47faf27c5";
-    const CHANNEL: &str = "72b2fcb1-94d6-469b-8915-395255b50b4a";
+    const CHANNEL: &str = "c0ffee00-0000-4000-8000-000000000033";
 
     fn draft() -> RoutineDraft {
         RoutineDraft {

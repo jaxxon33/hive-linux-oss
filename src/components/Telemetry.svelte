@@ -7,7 +7,7 @@
   const level = $derived(gpuLevel(gpu))
 </script>
 
-<!-- Quotas live on agent tiles and in Settings, not on Home (Paul, 2026-12-13). -->
+<!-- Quotas live on agent tiles and in Settings, not on Home (2026-12-13). -->
 <div class="telemetry">
   <div class="legend">
     {#each (['fresh', 'done', 'inFlight', 'quiet'] as Tone[]) as tone}
