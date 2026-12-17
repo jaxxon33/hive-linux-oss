@@ -1,8 +1,8 @@
 # hive-linux
 
 Hive 2 for Linux desktops (first target: **Omarchy**, Arch with Hyprland), built
-with **Tauri 2**. It behaves like the iPhone/iPad/Mac
-[Hive 2](https://github.com/jaxxon33/hive-apple-source): projects side by side on
+with **Tauri 2**. It behaves like the Hive 2 app for iPhone, iPad and Mac (its
+source is not public yet): projects side by side on
 home, project → thread navigation, Settle / Snooze / Next with the "read to the end"
 rule, replies with agent tiles, New Thread, resumable New Project, screenshots,
 quotas, GPU telemetry, and Settings (server, signing identity, device pairing).
