@@ -150,7 +150,7 @@ export function composeQuickPrompt(text: string, recipientTitles: readonly strin
 }
 
 /** Enter sends; Shift-Enter or any other modifier keeps the new line, and so does Enter while an
- * input method is composing (Paul, 2026-10-15). */
+ * input method is composing (2026-10-15). */
 export function enterSends(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'>): boolean {
   return e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
 }

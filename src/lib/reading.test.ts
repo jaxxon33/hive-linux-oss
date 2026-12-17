@@ -95,7 +95,7 @@ describe('offerJumpToLatest', () => {
 })
 
 describe('openPosition', () => {
-  const thread = ['root', 'a', 'paul', 'b', 'c']
+  const thread = ['root', 'a', 'mine', 'b', 'c']
   it('has nowhere to open in an empty thread', () => {
     expect(openPosition([], null, new Set())).toBeNull()
   })
@@ -104,13 +104,13 @@ describe('openPosition', () => {
     expect(openPosition(thread, 'gone', new Set())).toBe('c')
   })
   it('opens just below the last message read', () => {
-    expect(openPosition(thread, 'a', new Set())).toBe('paul')
+    expect(openPosition(thread, 'a', new Set())).toBe('mine')
     expect(openPosition(thread, 'c', new Set())).toBe('c')
   })
-  it("counts Paul's own message as read up to there", () => {
-    expect(openPosition(thread, 'a', new Set(['paul']))).toBe('b')
-    expect(openPosition(thread, null, new Set(['paul']))).toBe('b')
-    expect(openPosition(thread, 'b', new Set(['paul']))).toBe('c')
+  it("counts the owner's own message as read up to there", () => {
+    expect(openPosition(thread, 'a', new Set(['mine']))).toBe('b')
+    expect(openPosition(thread, null, new Set(['mine']))).toBe('b')
+    expect(openPosition(thread, 'b', new Set(['mine']))).toBe('c')
   })
 })
 

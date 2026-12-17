@@ -49,7 +49,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:1000,deviceScaleFactor:1,mobile:false})
   const source=String.raw`
   const now=()=>new Date().toISOString(),owner='a'.repeat(64),agent='b'.repeat(64),human='c'.repeat(64),root='1'.repeat(64),channel='11111111-1111-4111-8111-111111111111';
-  const members=[{pubkey:owner,role:'owner',label:'Paul',title:'Paul'},{pubkey:agent,role:'bot',label:'Fixture agent',title:'Fixture agent'}];
+  const members=[{pubkey:owner,role:'owner',label:'Owner',title:'Owner'},{pubkey:agent,role:'bot',label:'Fixture agent',title:'Fixture agent'}];
   window.toolCalls=[];window.reactionItems=[];
   const payload=()=>({revision:1,generatedAt:now(),needsYou:1,counts:{decisions:1,done:0,unclassified:0,waiting:0,seedsDue:0},channels:[{channelId:channel,channelName:'Fixture project',channelType:'stream',status:'needs_you',counts:{needs_you:1,in_flight:0,snoozed:0,settled:0},lastAt:now()}],threads:[{rootId:root,channelId:channel,channelName:'Fixture project',channelType:'stream',rootAt:now(),rootSnippet:'Review the proposed plan',title:'Review the proposed plan',lastId:root,lastAt:now(),lastLabel:'Fixture agent',lastSnippet:'Please review',status:'needs_you',reportKind:'question',count:1}]});
   window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
@@ -98,7 +98,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('[data-testid="project-canvas"]')`),null,'Never show a stale canvas as current after an error')
   await evaluate(`window.offline=false`);await clickText('Refresh');await until(`!!document.querySelector('[data-testid="project-canvas"]')`);await clickText('Close')
   await clickText('Members');await until(`document.querySelector('select[aria-label="Person to add"]')?.options.length===2`)
-  assert.equal(await evaluate(`[...document.querySelectorAll('.person')].find(p=>p.textContent.includes('Paul')).querySelector('button')`),null,'Protect the owner')
+  assert.equal(await evaluate(`[...document.querySelectorAll('.person')].find(p=>p.textContent.includes('Owner')).querySelector('button')`),null,'Protect the owner')
   await evaluate(`(()=>{const s=document.querySelector('select');s.value='c'.repeat(64);s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await clickText('Add member');await until(`window.toolCalls.some(c=>c.cmd==='member_change')&&[...document.querySelectorAll('.person')].some(p=>p.textContent.includes('Fixture human'))`)
   await shot('tools-members-fixture')
@@ -110,7 +110,7 @@ try {
   await evaluate(`document.querySelector('input[value="'+'c'.repeat(64)+'"]').click()`)
   await clickText('Open DM');await until(`!!document.querySelector('textarea')`)
   assert.deepEqual(await evaluate(`window.toolCalls.find(c=>c.cmd==='dm_open').args.participants`),['c'.repeat(64)])
-  // An attached photo shows a thumbnail before Send (Paul, 2026-11-22).
+  // An attached photo shows a thumbnail before Send (2026-11-22).
   await evaluate(`(async()=>{const c=document.createElement('canvas');c.width=120;c.height=80;const g=c.getContext('2d');g.fillStyle='#e0a030';g.fillRect(0,0,120,80);g.fillStyle='#3060c0';g.fillRect(30,20,60,40);const blob=await new Promise(r=>c.toBlob(r,'image/png'));const t=new DataTransfer();t.items.add(new File([blob],'photo.png',{type:'image/png'}));const i=document.querySelector('input[type="file"]');i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await until(`document.querySelector('[data-testid="composer-thumb"]')?.complete&&document.querySelector('[data-testid="composer-thumb"]').naturalWidth===120`)
   await shot('tools-attachment-thumbnail-fixture')

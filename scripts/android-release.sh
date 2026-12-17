@@ -12,7 +12,7 @@
 #   ADB_SERIAL       adb device to install on (default: the only connected device,
 #                    else the first wireless-debugging phone found over mDNS)
 #   TAILDROP_TARGET  Tailscale device name to send the APK to when adb can't
-#                    reach a phone (Paul taps it in the Tailscale notification)
+#                    reach a phone (tap it in the Tailscale notification)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

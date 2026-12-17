@@ -1,4 +1,4 @@
-/** Paul (2026-10-30): dark is hard to read outdoors. Dark stays the default. */
+/** Owner request (2026-10-30): dark is hard to read outdoors. Dark stays the default. */
 export type Appearance = 'dark' | 'light' | 'system'
 export const APPEARANCES: { value: Appearance; title: string }[] = [
   { value: 'dark', title: 'Dark' },

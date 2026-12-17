@@ -147,7 +147,7 @@ export function level(m: UsageMetric, now: number): UsageLevel {
 }
 
 /** From here the quota chip also shows when it resets. The colour stays on
- *  pace: Paul uses every last token (2026-10-09). */
+ *  pace: the owner uses every last token (2026-10-09). */
 export const NEARLY_USED = 90
 
 export function resetCountdown(m: UsageMetric, now: number): string | null {

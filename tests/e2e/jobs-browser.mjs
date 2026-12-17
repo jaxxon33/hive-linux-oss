@@ -26,7 +26,7 @@ function cdp(method, params = {}, target = session) {
     chrome.stdio[3].write(JSON.stringify({id,method,params,...(target ? {sessionId:target}:{})})+'\0')
   })
 }
-const CH_ID = '72b2fcb1-94d6-469b-8915-395255b50b4a'
+const CH_ID = 'c0ffee00-0000-4000-8000-000000000033'
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms))
 async function evaluate(expression) {
   const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})
@@ -49,7 +49,7 @@ try {
     {id:'health',name:'Worker health check',host:'worker',schedule:'Every minute',enabled:true,result:'failed',lastRunAt:now(),nextRunAt:now(),controllable:true,error:null},
     {id:'stills',name:'Scheduled snapshots',host:'camera-host',schedule:'Daily at 09:00 (UTC)',enabled:false,result:'ok',lastRunAt:now(),nextRunAt:null,controllable:true,error:null},
     {id:'disk',name:'Build host disk check',host:'build-host',schedule:'Every 5 minutes',enabled:null,result:'unknown',lastRunAt:null,nextRunAt:null,controllable:true,error:'Host is unavailable'}];
-  const CH='72b2fcb1-94d6-469b-8915-395255b50b4a';
+  const CH='c0ffee00-0000-4000-8000-000000000033';
   window.routineRows=[
     {id:'6227e142-2c01-444e-a186-bca47faf27c5',name:'Morning backups',ownerPubkey:'a'.repeat(64),channelId:CH,channelName:'ops',text:'@Fixture Agent check the backups',cron:'0 20 * * *',interval:null,description:'hive-routine v1 repeat=daily tz=UTC at=20:00',enabled:true,editable:true,revision:'b'.repeat(64),nextRunAt:now(),updatedAt:now(),lastRun:{status:'completed',result:'noReply',startedAt:now(),error:null,messageId:'c'.repeat(64),replies:0}},
     {id:'6ad72669-749c-4388-84c9-989735d68b61',name:'Made elsewhere',ownerPubkey:'a'.repeat(64),channelId:null,channelName:null,text:null,cron:'0 9 * * 1-5',interval:null,description:null,enabled:false,editable:false,revision:null,nextRunAt:null,updatedAt:null,lastRun:null}];
@@ -72,7 +72,7 @@ try {
       case 'api_jobs':if(window.offline)throw Error('Jobs are unavailable');return {configured:!window.empty,collectedAt:now(),jobs:window.empty?[]:structuredClone(window.jobRows)};
       case 'job_enabled':window.control=args;await new Promise(r=>setTimeout(r,400));if(window.rejectControl)throw Error('Host did not confirm. Refresh before retrying.');window.jobRows.find(j=>j.id===args.id).enabled=args.enabled;return {ok:true,id:args.id,enabled:args.enabled};
       case 'api_routines':return window.noRoutines?null:structuredClone(window.routineRows);
-      case 'api_members':return [{pubkey:'a'.repeat(64),role:'owner',label:'Paul',title:'Paul'},{pubkey:'d'.repeat(64),role:'bot',label:'Fixture Agent',title:'Fixture Agent'}];
+      case 'api_members':return [{pubkey:'a'.repeat(64),role:'owner',label:'Owner',title:'Owner'},{pubkey:'d'.repeat(64),role:'bot',label:'Fixture Agent',title:'Fixture Agent'}];
       case 'routine_save':if(window.rejectRoutine)throw Error('Relay refused the routine change.');window.saves.push(args.draft);{const r=window.routineRows.find(x=>x.id===args.draft.id);if(r)r.enabled=args.draft.enabled}return null;
       case 'routine_delete':window.deletes.push(args.id);window.routineRows=window.routineRows.filter(x=>x.id!==args.id);return null;
       default:throw Error('Unexpected IPC '+cmd);
@@ -104,7 +104,7 @@ try {
   const set=(id,value)=>evaluate(`(()=>{const el=document.querySelector('[data-testid="${id}"]');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))})()`)
   await set('routine-project',CH_ID)
   await until(`[...document.querySelectorAll('[data-testid="routine-agent"] option')].some(o=>o.textContent==='Fixture Agent')`)
-  assert.ok(!(await evaluate(`[...document.querySelectorAll('[data-testid="routine-agent"] option')].some(o=>o.textContent==='Paul')`)),'The owner is not an agent choice')
+  assert.ok(!(await evaluate(`[...document.querySelectorAll('[data-testid="routine-agent"] option')].some(o=>o.textContent==='Owner')`)),'The owner is not an agent choice')
   await set('routine-agent','d'.repeat(64))
   await set('routine-task','  summarise overnight alerts  ')
   await set('routine-repeat','days')

@@ -1,7 +1,7 @@
 import { parse } from './dates'
 import type { TriageChannel } from './types'
 
-/** Projects with nothing for Paul and no activity for a week share one
+/** Projects with nothing for the owner and no activity for a week share one
  *  "Quiet" entry on home, so the active ones stay in front (2026-10-09;
  *  hive-apple QuietProjects). */
 export const QUIET_IDLE_DAYS = 7

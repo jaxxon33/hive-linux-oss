@@ -2,8 +2,8 @@ import { latestReply, type ProgressCard, type ThreadItem } from './progress'
 import type { ThreadEvent } from './types'
 
 /**
- * Paul (2026-11-17, approval cards plan): a review card whose latest reply ends
- * with an `Approve:` line gets Approve/Deny buttons. A tap posts Paul's signed
+ * Owner request (2026-11-17, approval cards plan): a review card whose latest reply ends
+ * with an `Approve:` line gets Approve/Deny buttons. A tap posts the owner's signed
  * reply tied to that exact request with an extra `e` tag (see core.rs
  * `send_message`, `request_id`). Decisions are read back from the thread so
  * every device agrees. A decision must be from the configured owner and
@@ -42,7 +42,7 @@ function decisionIn(content: string, action: string): ApprovalDecision | null {
 }
 
 /**
- * Paul's signed decision for this card's request, read from the thread. Only
+ * The owner's signed decision for this card's request, read from the thread. Only
  * owner messages at or after the request count; anything else is no.
  */
 export function approvalDecision(events: ThreadEvent[], card: ProgressCard, ownerPubkey?: string | null): ApprovalDecision | null {

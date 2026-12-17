@@ -33,18 +33,18 @@ const source = `
 const now=Date.now(), ago=m=>new Date(now-m*60000).toISOString();
 const T=(p,n,min,status,kind,label,title,snippet,more={})=>({rootId:p+n,channelId:p,channelName:p,channelType:p==='bee'?'dm':'stream',rootAt:ago(min+5),rootSnippet:title,title,lastId:p+n,lastAt:ago(min),lastLabel:label,lastSnippet:snippet,status,reportKind:kind,count:3,...more});
 window.threads=[
- T('buzz-ui',1,2,'needs_you','question','Astra','Agent tile quota display concept','Keep the glow on the border as well?'),
- T('buzz-ui',2,9,'needs_you','review','Fizz','Daily agent CLI version updates','The update report is ready to review.'),
- T('buzz-ui',3,17,'in_flight',null,'Neon','Swiping cards for Hive','Checking the swipe gesture on iPhone.'),
- ...Array.from({length:9},(_,i)=>T('buzz-ui',4+i,42+i*20,'needs_you','done','Sol','Finished job '+(i+1),'Both buttons passed the keyboard checks.')),
- T('queue',1,4,'needs_you','review','Dispatch','Jobs for today','Three suggestions are ready for approval.'),
- T('queue',2,12,'in_flight',null,'Fizz','New project walkthrough','Testing the first message on each client.',{waiting:{since:ago(90),due:ago(30),overdue:true,source:'x'}}),
- T('queue',3,60*24*4,'needs_you',null,'Dispatch','An old thread nobody tagged and whose title is long enough to need a second line on a narrow column','Still open.'),
- T('general',1,6,'needs_you','done','Neon','First run guide','The guide now covers the first reply.'),
- T('general',2,15,'needs_you','question','Sol','Tablet layout','Keep two columns in portrait?'),
- T('shed',1,50,'in_flight',null,'Sol','Compare two kits','Waiting for the second quote.'),
- T('bee',1,70,'needs_you','question','Bee','A direct message','Can you look at this?'),
- T('date',1,90,'needs_you','done','Fizz','Safety pack','Ready.')];
+ T('buzz-ui',1,2,'needs_you','question','Alpha Bee','Agent tile quota display concept','Keep the glow on the border as well?'),
+ T('buzz-ui',2,9,'needs_you','review','Beta Bee','Daily agent CLI version updates','The update report is ready to review.'),
+ T('buzz-ui',3,17,'in_flight',null,'Gamma Bee','Swiping cards for Hive','Checking the swipe gesture on iPhone.'),
+ ...Array.from({length:9},(_,i)=>T('buzz-ui',4+i,42+i*20,'needs_you','done','Delta Bee','Finished job '+(i+1),'Both buttons passed the keyboard checks.')),
+ T('queue',1,4,'needs_you','review','Echo Bee','Jobs for today','Three suggestions are ready for approval.'),
+ T('queue',2,12,'in_flight',null,'Beta Bee','New project walkthrough','Testing the first message on each client.',{waiting:{since:ago(90),due:ago(30),overdue:true,source:'x'}}),
+ T('queue',3,60*24*4,'needs_you',null,'Echo Bee','An old thread nobody tagged and whose title is long enough to need a second line on a narrow column','Still open.'),
+ T('general',1,6,'needs_you','done','Gamma Bee','First run guide','The guide now covers the first reply.'),
+ T('general',2,15,'needs_you','question','Delta Bee','Tablet layout','Keep two columns in portrait?'),
+ T('shed',1,50,'in_flight',null,'Delta Bee','Compare two kits','Waiting for the second quote.'),
+ T('bee',1,70,'needs_you','question','Foxtrot Bee','A direct message','Can you look at this?'),
+ T('date',1,90,'needs_you','done','Beta Bee','Safety pack','Ready.')];
 const C=(id,min,status,type='stream')=>({channelId:id,channelName:id,channelType:type,status,counts:{needs_you:0,in_flight:0,snoozed:0,settled:0},lastAt:ago(min)});
 window.channels=[C('buzz-ui',2,'needs_you'),C('queue',4,'needs_you'),C('general',6,'needs_you'),C('shed',50,'in_flight'),C('bee',70,'needs_you','dm'),C('date',90,'needs_you'),
  C('settled-today',30,'settled'),C('quiet-one',60*24*20,'settled'),C('quiet-two',60*24*30,'settled')];
@@ -54,10 +54,10 @@ window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{switch(cmd){
  case 'device_status':return {paired:true,scope:'triage'};
  case 'api_changes':await new Promise(r=>setTimeout(r,200));return {cursor:String(Math.random()),dataCursor:String(window.version??0),working:{generatedAt:new Date().toISOString(),entries:window.entries}};
  case 'api_triage':return {revision:1,generatedAt:new Date().toISOString(),needsYou:window.threads.filter(t=>t.status==='needs_you').length,counts:{decisions:6,done:11,unclassified:0,waiting:1,seedsDue:0},channels:window.channels,threads:window.threads};
- case 'api_desktop_status':case 'desktop_status':return {status:200,body:{enabled:true,state:'agent',holder:'Cursor',epoch:'e',gen:1}};
+ case 'api_desktop_status':case 'desktop_status':return {status:200,body:{enabled:true,state:'agent',holder:'Alpha Bee',epoch:'e',gen:1}};
  case 'api_gx10':return {ok:true,stale:false,gpuPercent:68,collectedAt:new Date().toISOString()};
  case 'api_version':return {version:'test',commit:'fixture'};case 'api_chat_config':return {ownerPubkey:'${'c'.repeat(64)}',mediaHost:'relay.example'};
- case 'api_members':return [];case 'api_thread':return {events:[{id:args.root,label:'Astra',createdAt:ago(2),content:'Hello.',mentionsOwner:false}],total:1,truncated:false};
+ case 'api_members':return [];case 'api_thread':return {events:[{id:args.root,label:'Alpha Bee',createdAt:ago(2),content:'Hello.',mentionsOwner:false}],total:1,truncated:false};
  default:throw Error('Unexpected IPC '+cmd)}}};`
 
 try {
@@ -78,7 +78,7 @@ try {
   assert.ok(perPage >= 3, 'a 1280 px window shows at least three projects')
   assert.equal(await exec('return document.querySelectorAll(".project").length'), 6, 'only projects with something open')
   assert.equal(await exec('return document.querySelector("[data-testid=project-range]").textContent'), `1–${perPage} of 6`)
-  assert.equal(await exec('return document.querySelector("[data-testid=desktop-open]").textContent.trim()'), 'Desktop · Agent · Cursor')
+  assert.equal(await exec('return document.querySelector("[data-testid=desktop-open]").textContent.trim()'), 'Desktop · Agent · Alpha Bee')
   assert.match(await exec('return document.querySelector("[data-testid=quiet-projects]").textContent'), /2/)
   assert.equal(await exec('return document.querySelector("[data-testid=project-buzz-ui] .badge").textContent'), '11')
   assert.match(await exec('return document.querySelector("[data-testid=project-queue] .head").textContent'), /\+1 old/)

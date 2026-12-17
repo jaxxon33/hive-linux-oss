@@ -5,7 +5,7 @@ const person = (pubkey: string, label: string | null, isAgent = true): Person =>
 
 describe('addablePeople', () => {
   it('lists only people outside the project, excluding yourself, by name', () => {
-    const people = [person('c', 'charlie'), person('a', 'Alpha'), person('me', 'Paul', false), person('b', 'Bravo')]
+    const people = [person('c', 'charlie'), person('a', 'Alpha'), person('me', 'Owner', false), person('b', 'Bravo')]
     const roster = [{ pubkey: 'b' }]
     expect(addablePeople(people, roster, 'me').map((p) => p.pubkey)).toEqual(['a', 'c'])
   })
