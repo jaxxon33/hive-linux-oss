@@ -13,7 +13,7 @@ export function reactionGroups(items: Reaction[], eventId: string, me: string | 
   return [...groups].map(([emoji, people]) => ({ emoji, count: people.size, mine: !!me && people.has(me) }))
 }
 
-/** People the owner can still add to a project, by name (Paul, 2026-11-20). */
+/** People the owner can still add to a project, by name (2026-11-20). */
 export function addablePeople(people: Person[], roster: { pubkey: string }[], self: string | null): Person[] {
   const inProject = new Set(roster.map((m) => m.pubkey))
   return people

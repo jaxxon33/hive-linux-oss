@@ -45,7 +45,7 @@
   let scroller: HTMLElement | undefined = $state()
   let width = $state(1000)
   let showSnooze = $state(false)
-  // "Set time…" in the Snooze menu reveals a date and time picker (Paul, 2026-10-17).
+  // "Set time…" in the Snooze menu reveals a date and time picker (2026-10-17).
   let pickTime = $state(false)
   let snoozeAt = $state('')
   $effect(() => {
@@ -336,7 +336,7 @@
   /** The newest approval request per agent; older ones lose their buttons. */
   const approvalHeads = $derived(latestApprovalIds(items))
 
-  // Approval cards (Paul, 2026-11-17): the tap posts Paul's signed reply tied
+  // Approval cards (2026-11-17): the tap posts the owner's signed reply tied
   // to the request event itself; the agent acts only on that reply.
   async function decideApproval(card: ProgressCardData, decision: ApprovalDecision, note?: string) {
     if (!thread) return
@@ -489,7 +489,7 @@
       {#if reactions.truncated}<p class="muted small">Showing a limited set of reactions.</p>{/if}
       {#snippet row(event: ThreadEvent)}
         {@const owner = quickOwner(event)}
-        <!-- No right-click menu: the browser's own menu keeps Copy (Paul, 27 Nov). -->
+        <!-- No right-click menu: the browser's own menu keeps Copy (27 Nov). -->
         <div class="relative" role="group" aria-label={owner ? `Question from ${event.label}` : undefined}>
           <Message {event} {rootId} {mentionNames} ownerPubkey={read?.ownerPubkey} {ownerName} {mediaHost} now={hive.now} highlight={event.id === highlightId} />
           {#if owner}

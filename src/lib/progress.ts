@@ -2,8 +2,8 @@ import type { Tone } from './tone'
 import type { ThreadEvent } from './types'
 
 /**
- * Paul (2026-10-15): one card per task instead of a pile of agent replies.
- * A card starts when Paul @mentions an agent and holds that agent's replies
+ * Owner request (2026-10-15): one card per task instead of a pile of agent replies.
+ * A card starts when the owner @mentions an agent and holds that agent's replies
  * up to its next "Status:" line. Anything that doesn't clearly belong to a
  * task stays a normal message. Mirrors hive-apple ProgressCards.swift.
  */

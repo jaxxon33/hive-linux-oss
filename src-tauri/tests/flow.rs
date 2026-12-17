@@ -208,7 +208,7 @@ async fn events(
         }
         m.log.push("created".into());
         m.members
-            .push(json!({"pubkey": OWNER, "role": "owner", "label": "Paul", "joinedAt": ""}));
+            .push(json!({"pubkey": OWNER, "role": "owner", "label": "Owner", "joinedAt": ""}));
     }
     if event.kind.as_u16() == 9000 {
         m.members.push(
@@ -372,7 +372,7 @@ async fn start_mock() -> (Shared, String) {
     let shared: Shared = Arc::new(Mutex::new(Mock {
         origin: origin.clone(),
         members: vec![
-            json!({"pubkey": OWNER, "role": "owner", "label": "Paul", "joinedAt": ""}),
+            json!({"pubkey": OWNER, "role": "owner", "label": "Owner", "joinedAt": ""}),
             json!({"pubkey": AGENT, "role": "bot", "label": "Agent", "joinedAt": ""}),
         ],
         ..Default::default()
@@ -957,7 +957,7 @@ async fn duplicate_create_receipt_counts_as_created_even_if_the_roster_read_fail
         m.members_fail = true;
         // make the mock treat the channel as existing
         m.members
-            .push(json!({"pubkey": OWNER, "role": "owner", "label": "Paul", "joinedAt": ""}));
+            .push(json!({"pubkey": OWNER, "role": "owner", "label": "Owner", "joinedAt": ""}));
         m.events.clear();
     }
     let out = h.core.project_create().await.unwrap();

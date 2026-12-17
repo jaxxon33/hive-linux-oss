@@ -6,9 +6,9 @@
   import { toneFill, toneInk } from '../lib/tone'
   import type { ThreadEvent } from '../lib/types'
 
-  // Paul (2026-10-15): an agent's replies to one ask in a single card. The newest
+  // Owner request (2026-10-15): an agent's replies to one ask in a single card. The newest
   // reply sits on top under the state from its "Status:" line; earlier replies open on click.
-  // Paul (2026-11-17, approval cards): when that newest reply asks for approval the card
+  // Owner request (2026-11-17, approval cards): when that newest reply asks for approval the card
   // shows the action with Approve/Deny. A decision is read back from the thread, and an
   // older request yields its buttons to the agent's newest one.
   let {
@@ -25,7 +25,7 @@
     /** Thread order, oldest first; used to read the decision back. */
     events?: ThreadEvent[]
     ownerPubkey?: string | null
-    /** This device can sign Paul's reply. */
+    /** This device can sign the owner's reply. */
     canApprove?: boolean
     /** The newest request event ID from this card's agent, when it has one. */
     latestRequestId?: string | null

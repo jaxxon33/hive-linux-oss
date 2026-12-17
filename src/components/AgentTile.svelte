@@ -37,7 +37,7 @@
 </button>
 
 <style>
-  /* Every tile is the same size so a set of them reads as a grid (Paul, 2026-10-11). */
+  /* Every tile is the same size so a set of them reads as a grid (2026-10-11). */
   .agent-tile { display:flex; align-items:center; gap:8px; width:140px; height:48px; padding:0 8px; text-align:left;
     background:var(--agent-fill); border:1px solid var(--agent-border); border-radius:10px; }
   .agent-tile:hover { border-color:var(--agent-bright); }
@@ -55,7 +55,7 @@
   .agent-working .badge::before { content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none;
     background:radial-gradient(circle closest-side, transparent 48%, rgb(255 255 255 / 0.85)); }
   .agent-working::before, .agent-working .badge::before { animation:agent-glow 1.1s ease-in-out infinite alternate; }
-  /* The pace tick sticks out past the ring (Paul, 2026-12-16), so the svg must not clip it. */
+  /* The pace tick sticks out past the ring (2026-12-16), so the svg must not clip it. */
   .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; overflow:visible; }
   .quota circle { fill:none; stroke-width:3; }
   .quota .pace .edge { stroke:rgb(0 0 0 / 0.8); stroke-width:3.5; }

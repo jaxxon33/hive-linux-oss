@@ -7,7 +7,7 @@ import type { ThreadEvent } from './types'
 const OWNER = 'owner-key'
 
 const post = (id: string, label: string, content: string): ThreadEvent => ({
-  id, label, content, pubkey: label === 'Paul' ? OWNER : label, createdAt: '2026-11-17T03:00:00Z', mentionsOwner: false,
+  id, label, content, pubkey: label === 'Owner' ? OWNER : label, createdAt: '2026-11-17T03:00:00Z', mentionsOwner: false,
 })
 const card = (replies: ThreadEvent[]): ProgressCard => ({ agent: 'Sol', replies, state: 'review' })
 
@@ -20,7 +20,7 @@ it('offers quick choices only on an explicit ask and reads an exact owner reply'
   const questions = choiceQuestions(question.content)
   expect(questions).toEqual([{ prompt: 'Continue?', options: ['Yes', 'No'], multiple: false }])
   expect(answersOnTap(questions)).toBe(true)
-  const answer = { ...post('answer', 'Paul', choiceReplyText(question.label, questions, [['Yes']])), pubkey: 'owner', replyTo: 'ask' }
+  const answer = { ...post('answer', 'Owner', choiceReplyText(question.label, questions, [['Yes']])), pubkey: 'owner', replyTo: 'ask' }
   expect(answer.content).toBe('@Claude Opus Yes')
   expect(quickReplyAnswered(question, [answer], 'owner')).toBe(true)
   expect(quickReplyAnswered(question, [
@@ -30,7 +30,7 @@ it('offers quick choices only on an explicit ask and reads an exact owner reply'
 
 describe('multiple choice', () => {
   const ask = [
-    'Three quick ones for Cyan:', '',
+    'Three quick ones:', '',
     '1. **Serving customers?**', 'Choices: Ice cream & drinks / Tickets & pool floats / Both', '',
     'Which headsets?', '**Choices (all that apply):** Quest 3 / Quest 3S / Quest 2', '',
     'Status: question',
@@ -65,7 +65,7 @@ describe('multiple choice', () => {
     const single = choiceQuestions('Which headsets?\nChoices (all that apply): Quest 3 / Quest 2\nStatus: question')
     expect(choiceReplyText('Neon', single, [['Quest 2', 'Quest 3']])).toBe('@Neon Quest 3, Quest 2')
     const event = post('ask', 'Neon', ask)
-    const reply = (content: string) => ({ ...post('r', 'Paul', content), pubkey: 'owner', replyTo: 'ask' })
+    const reply = (content: string) => ({ ...post('r', 'Owner', content), pubkey: 'owner', replyTo: 'ask' })
     expect(quickReplyAnswered(event, [reply(text)], 'owner')).toBe(true)
     expect(quickReplyAnswered(event, [reply('@Neon both please')], 'owner')).toBe(true)
     expect(quickReplyAnswered(event, [reply('@Neon what is a Quest 3S?')], 'owner')).toBe(false)
@@ -99,7 +99,7 @@ describe('approval cards', () => {
 
     expect(approvalDecision([request, approved], review, owner)).toBe('approved')
     expect(approvalDecision([request, denied], review, owner)).toBe('denied')
-    expect(approvalDecision([request, { ...approved, label: 'Paul', pubkey: '2'.repeat(64) }], review, owner)).toBeNull()
+    expect(approvalDecision([request, { ...approved, label: 'Owner', pubkey: '2'.repeat(64) }], review, owner)).toBeNull()
     expect(approvalDecision([request, { ...approved, replyTo: 'earlier' }], review, owner)).toBeNull()
     expect(approvalDecision([request, { ...approved, replyTo: undefined }], review, owner)).toBeNull()
     expect(approvalDecision([request, { ...approved, content: 'Approved: Deploy v3' }], review, owner)).toBeNull()
@@ -109,9 +109,9 @@ describe('approval cards', () => {
 
   it('the newest request per agent owns the buttons; older ones are superseded', () => {
     const items = threadItems([
-      post('ask', 'Paul', '@Sol ship it'),
+      post('ask', 'Owner', '@Sol ship it'),
       post('r1', 'Sol', 'Approve: Deploy v2\nStatus: review'),
-      post('p', 'Paul', '@Sol wrong one, ship v3'),
+      post('p', 'Owner', '@Sol wrong one, ship v3'),
       post('r2', 'Sol', 'Approve: Deploy v3\nStatus: review'),
     ], OWNER)
     const heads = latestApprovalIds(items)

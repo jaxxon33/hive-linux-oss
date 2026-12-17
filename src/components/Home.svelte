@@ -29,7 +29,7 @@
     }
   }
 
-  // Empty counts other than "need you" are hidden (Paul, 2026-10-09).
+  // Empty counts other than "need you" are hidden (2026-10-09).
   const counts = $derived(
     hive.payload
       ? ([

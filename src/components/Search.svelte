@@ -22,7 +22,7 @@
   // overwrite a newer one (e.g. typing alpha, then beta, then alpha again).
   let requestGen = 0
 
-  // Ready to type as soon as Search opens (Paul, 2026-10-17).
+  // Ready to type as soon as Search opens (2026-10-17).
   onMount(() => {
     field?.focus()
     return () => {

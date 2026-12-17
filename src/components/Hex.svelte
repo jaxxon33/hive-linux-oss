@@ -80,7 +80,7 @@
         <svg viewBox="0 0 {layout.cellWidth} {layout.cellHeight}" aria-hidden="true">
           <polygon points={hexPoints(layout.cellWidth, layout.cellHeight)} fill={item.fill} />
           {#if item.working}
-            <!-- Paul (2026-10-09): the quiet pulse was too subtle. A thick ring with
+            <!-- Owner request (2026-10-09): the quiet pulse was too subtle. A thick ring with
                  dashes running round the cell and a glow; solid with reduced motion. -->
             <g class="working-ring" transform="translate(5 5)">
               <polygon class="working-base" points={hexPoints(layout.cellWidth - 10, layout.cellHeight - 10)} fill="none" stroke={item.ink ?? PALETTE.darkText} stroke-width="7" />

@@ -59,7 +59,7 @@ export function threadTone(status: TriageStatus, fresh: boolean, report?: string
   if (status === 'needs_you') {
     if (report === 'question' || report === 'review' || followUpDue) return 'fresh'
     if (report === 'done') return 'done'
-    // No separate "Look soon" state for old untagged threads (Paul, 2026-10-11).
+    // No separate "Look soon" state for old untagged threads (2026-10-11).
     return 'fresh'
   }
   return status === 'in_flight' ? 'inFlight' : 'quiet'

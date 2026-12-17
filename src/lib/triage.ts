@@ -26,8 +26,8 @@ export function isFresh(t: TriageThread, now = Date.now()): boolean {
   return isRecent(t.lastAt, 48, now)
 }
 
-/** Every thread Paul has not settled or snoozed, however old: nothing open
- *  may hide behind a coloured project hex (Paul, 2026-10-11). */
+/** Every thread the owner has not settled or snoozed, however old: nothing open
+ *  may hide behind a coloured project hex (2026-10-11). */
 export function isLive(t: TriageThread): boolean {
   return t.status === 'needs_you' || t.status === 'in_flight'
 }
@@ -158,7 +158,7 @@ export function filterIncludes(filter: HiveFilter, t: TriageThread): boolean {
   }
 }
 
-/** A settle suggestion Paul can act on now: fresh, and no agent waiting on him. */
+/** A settle suggestion the owner can act on now: fresh, and no agent waiting on them. */
 export function offersSettle(t: TriageThread): boolean {
   return t.proposal?.verdict === 'settle' && t.proposal.stale === false && t.proposal.blocked !== true
 }
