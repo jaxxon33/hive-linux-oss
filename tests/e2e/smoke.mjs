@@ -117,14 +117,20 @@ async function main() {
 
   // ---- home ----
   await clickText('button', '← Back')
-  await waitSel('button.hex')
-  const hexes = await exec('return [...document.querySelectorAll("button.hex")].map(b=>({label:b.getAttribute("aria-label"),fill:b.querySelector("polygon").getAttribute("fill")}))')
-  const fillOf = (name) => hexes.find((h) => h.label.startsWith(name))?.fill
-  check('5 projects rendered as hexagons', hexes.length === 5, JSON.stringify(hexes))
-  check('fresh needs-you project is red (#f38ba8)', fillOf('#buzz-ui') === '#f38ba8', fillOf('#buzz-ui'))
-  check('waiting project is blue', fillOf('#hive-desktop') === '#89b4fa', fillOf('#hive-desktop'))
-  check('old untagged project needs attention: red (#f38ba8)', fillOf('#old-stuff') === '#f38ba8', fillOf('#old-stuff'))
-  check('quiet projects use the neutral colour', fillOf('#docs') === '#313244' && fillOf('@bee') === '#313244', JSON.stringify(hexes))
+  await waitSel('.project .head')
+  const columns = await exec('return [...document.querySelectorAll(".project")].map(p=>p.getAttribute("aria-label"))')
+  check('projects with something open are columns on home', ['#buzz-ui', '#hive-desktop', '#old-stuff'].every((n) => columns.includes(n)) && columns.length === 3, JSON.stringify(columns))
+  const inkOf = (text) => exec('const c=[...document.querySelectorAll(".thread-card")].find(c=>c.closest(".project").getAttribute("aria-label")===arguments[0]);return getComputedStyle(c.querySelector(".status")).color', [text])
+  check('fresh needs-you thread is red', (await inkOf('#buzz-ui')) === 'rgb(243, 139, 168)', await inkOf('#buzz-ui'))
+  check('waiting thread is blue', (await inkOf('#hive-desktop')) === 'rgb(137, 180, 250)', await inkOf('#hive-desktop'))
+  check('old untagged thread needs attention: red', (await inkOf('#old-stuff')) === 'rgb(243, 139, 168)', await inkOf('#old-stuff'))
+  await click('[data-testid=all-projects]')
+  await waitSel('.project-row')
+  const rows = await exec('return [...document.querySelectorAll(".project-row")].map(r=>r.getAttribute("aria-label")).filter(Boolean)')
+  check('All projects lists every project, quiet ones too', rows.length === 5 && rows.some((r) => r.startsWith('#docs, Quiet')) && rows.some((r) => r.startsWith('@bee, Quiet')), JSON.stringify(rows))
+  await shot('03-all-projects')
+  await key('\uE00C')
+  await waitSel('.project')
   const counts = await exec('return Object.fromEntries([...document.querySelectorAll("[data-testid^=count-]")].map(e=>[e.dataset.testid.slice(6), e.querySelector("b").innerText]))')
   check('counts row shows nonzero counts', counts.needsYou === '3' && counts.decisions === '1' && counts.waiting === '1' && counts.suggestions === '2' && counts.done === undefined, JSON.stringify(counts))
   await waitSel('[data-testid=gx10][aria-valuenow="71.2"][aria-valuetext="71%"]')
@@ -179,14 +185,14 @@ async function main() {
   check('pairing approve + list + revoke use verified owner NIP-98', devCalls(st).length >= 4 && devCalls(st).every((l) => l.nip98 === 'ok'))
   check('no cookies or device token accompanied owner calls', devCalls(st).every((l) => l.auth === 'Nostr'))
   await key('')
-  await waitSel('button.hex')
+  await waitSel('.project .head')
 
   // ---- thread reading + Settle rule ----
   // Read up to the first message, so the thread opens below it with newer ones left.
   await exec(`localStorage.setItem('hive.lastRead.${'1'.repeat(64)}', 'e1')`)
-  await clickText('button.hex', '#buzz-ui')
+  await clickText('.project .head', '#buzz-ui')
   await waitText('Long thread to read')
-  await clickText('button.hex', 'Long thread')
+  await clickText('.thread-card .name', 'Long thread')
   await waitSel('[data-testid=messages] [data-event]')
   await waitSel('[data-testid=settle]')
   await waitFor(async () => (await exec('return document.querySelector("[data-testid=settle]").innerText')).includes('newer below'), 'newer-below hint')
@@ -251,7 +257,7 @@ async function main() {
 
   // ---- keyboard: back / next ----
   await key('')
-  await waitSel('button.hex')
+  await waitSel('.project .head')
   check('Esc goes back to Home', (await bodyText()).includes('New Thread'))
   await key('n')
   await waitSel('[data-testid=deck-card]')
@@ -263,11 +269,11 @@ async function main() {
   await waitSel('[data-testid=deck-card]')
   check('Back returns to the same deck', true)
   await key('\uE00C')
-  await waitSel('button.hex')
+  await waitSel('.project .head')
 
   // ---- accept a suggested settlement (owner-only, NIP-98) ----
-  await clickText('button.hex', '#hive-desktop')
-  await clickText('button.hex', 'Suggested close')
+  await clickText('.project .head', '#hive-desktop')
+  await clickText('.thread-card .name', 'Suggested close')
   await waitText('Fizz suggests settle: finished')
   await waitFor(async () => !(await exec('return [...document.querySelectorAll("button")].find(b=>b.innerText.startsWith("Accept suggested")).disabled')), 'accept enabled')
   await clickText('button', 'Accept suggested settlement')
@@ -277,7 +283,7 @@ async function main() {
   check('Accept suggested settlement posts root + proposal id as the owner (NIP-98)', acceptCall.auth === 'Nostr' && acceptCall.auth_result === 'owner' && JSON.parse(acceptCall.body).items[0].proposalId === 'prop-5', acceptCall.body)
   await key('\uE00C')
   await key('\uE00C')
-  await waitSel('button.hex')
+  await waitSel('.project .head')
 
   // ---- New Thread from Home (choose project) ----
   await clickText('button', 'New Thread')
@@ -316,8 +322,14 @@ async function main() {
   await waitSel('[data-testid=composer-text]')
   await shot('09-first-thread')
   await key('')
-  await waitFor(async () => (await bodyText()).includes('#Linux Hive') || (await bodyText()).includes('Linux Hive'), 'new project on the hive')
-  check('the new project appears on the hive after refresh', true)
+  // Nothing is open in it yet, so it is under All projects rather than a column.
+  await waitFor(async () => {
+    if (await exists('[data-testid=all-projects]')) await exec('document.querySelector("[data-testid=all-projects]").click()')
+    return exec('return [...document.querySelectorAll(".project-row")].some(r=>r.innerText.includes("Linux Hive"))')
+  }, 'new project in All projects')
+  check('the new project appears in All projects after refresh', true)
+  await clickText('button', '← Back')
+  await waitSel('[data-testid=all-projects]')
 
   // ---- remove the signing identity ----
   await click('button[aria-label=Settings]')

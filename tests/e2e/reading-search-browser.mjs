@@ -192,7 +192,7 @@ try {
   `
   await cdp("Page.addScriptToEvaluateOnNewDocument", { source })
   await goto(`http://127.0.0.1:${vitePort}`)
-  await until('return !!document.querySelector("button.hex")')
+  await until('return !!document.querySelector(".project .head")')
 
   // Seed bookmark at m450 ("read through 450 of 501").
   await evalJS(`localStorage.setItem("hive.lastRead.${rootA}", "m450")`)
@@ -311,10 +311,10 @@ try {
   // 4. Normal reopen after bookmark m450 lands on m451, unfocused Jump to latest, AND stuck-cursor m101 -> m501 -> m502!
   await evalJS(`localStorage.setItem("hive.lastRead.${rootA}", "m450"); sessionStorage.setItem("test.delayMs", "0");`)
   await goto(`http://127.0.0.1:${vitePort}`)
-  await until('return !!document.querySelector("button.hex")')
-  await evalJS('document.querySelector("button.hex").click()')
-  await until(`return !!document.querySelector('[data-testid="hex-${rootA}"]')`)
-  await evalJS(`document.querySelector('[data-testid="hex-${rootA}"]').click()`)
+  await until('return !!document.querySelector(".project .head")')
+  await evalJS('document.querySelector(".project .head").click()')
+  await until(`return !!document.querySelector('[data-testid="thread-${rootA}"]')`)
+  await evalJS(`document.querySelector('[data-testid="thread-${rootA}"]').click()`)
   await until('return !!document.querySelector("[data-event=m451]")')
   await wait(150)
   const m451Top = await evalJS(`
@@ -344,10 +344,10 @@ try {
   )
   await evalJS(`sessionStorage.setItem("test.extraLatest", "1")`)
   await goto(`http://127.0.0.1:${vitePort}`)
-  await until('return !!document.querySelector("button.hex")')
-  await evalJS('document.querySelector("button.hex").click()')
-  await until(`return !!document.querySelector('[data-testid="hex-${rootA}"]')`)
-  await evalJS(`document.querySelector('[data-testid="hex-${rootA}"]').click()`)
+  await until('return !!document.querySelector(".project .head")')
+  await evalJS('document.querySelector(".project .head").click()')
+  await until(`return !!document.querySelector('[data-testid="thread-${rootA}"]')`)
+  await evalJS(`document.querySelector('[data-testid="thread-${rootA}"]').click()`)
   await until('return !!document.querySelector("[data-event=m502]")')
   await wait(150)
   const m502Top = await evalJS(`
@@ -365,10 +365,10 @@ try {
     sessionStorage.setItem("test.extraLatest", "0");
   `)
   await goto(`http://127.0.0.1:${vitePort}`)
-  await until('return !!document.querySelector("button.hex")')
-  await evalJS('document.querySelector("button.hex").click()')
-  await until(`return !!document.querySelector('[data-testid="hex-${rootA}"]')`)
-  await evalJS(`document.querySelector('[data-testid="hex-${rootA}"]').click()`)
+  await until('return !!document.querySelector(".project .head")')
+  await evalJS('document.querySelector(".project .head").click()')
+  await until(`return !!document.querySelector('[data-testid="thread-${rootA}"]')`)
+  await evalJS(`document.querySelector('[data-testid="thread-${rootA}"]').click()`)
   await until('return !!document.querySelector("[data-testid=jump-to-latest]")')
   assert.equal(
     await evalJS('return !!document.querySelector("[data-testid=settle]")'),

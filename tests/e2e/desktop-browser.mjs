@@ -60,8 +60,8 @@ window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
 `
 async function open() {
   await wd('POST', `/session/${sid}/url`, { url: 'http://127.0.0.1:19536' })
-  await until('return !!document.querySelector("[data-testid=hex-desktop]")')
-  await js('document.querySelector("[data-testid=hex-desktop]").click()')
+  await until('return !!document.querySelector("[data-testid=desktop-open]")')
+  await js('document.querySelector("[data-testid=desktop-open]").click()')
   await until('return !!document.querySelector("[data-testid=desktop-frame]")')
 }
 async function text() { return js('return document.body.innerText') }

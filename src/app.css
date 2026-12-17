@@ -15,6 +15,10 @@
   --focus: #fff;
   --message: rgba(205, 214, 244, 0.06);
   --track: rgba(180, 188, 220, 0.25);
+  --card: #26273a;
+  --red-ink: var(--red);
+  --green-ink: var(--green);
+  --accent-ink: var(--accent);
   --agent-bright-l: 62%;
   --agent-border-l: 62%;
   color-scheme: dark;
@@ -37,6 +41,10 @@
   --focus: #1e1e2e;
   --message: rgba(30, 30, 46, 0.06);
   --track: rgba(30, 30, 46, 0.12);
+  --card: #ffffff;
+  --red-ink: #b92b4b;
+  --green-ink: #2d7423;
+  --accent-ink: #1f5bc4;
   --agent-bright-l: 36%;
   --agent-border-l: 45%;
   color-scheme: light;
@@ -103,29 +111,16 @@ label.field { display: grid; gap: 4px; }
 .gpu .track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .gpu .fill { height: 100%; border-radius: 4px; }
 
-/* hexagon hive */
-.hive-wrap { position: relative; flex: 1; min-height: 0; overflow: auto; }
-.hive { position: relative; transform-origin: top left; }
-.hex {
-  position: absolute; padding: 0; border: 0; background: none; color: var(--dark);
-  display: block;
-}
-.hex svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.hex polygon:not(.working-base):not(.working-dash) { stroke: transparent; stroke-width: 6; stroke-linejoin: round; transition: transform 0.12s, stroke 0.12s; transform-box: fill-box; transform-origin: center; }
-.hex:hover polygon:not(.working-base):not(.working-dash), .hex:focus-visible polygon:not(.working-base):not(.working-dash) { stroke: var(--focus); transform: scale(1.06); }
-.hex:focus-visible { outline: none; z-index: 2; }
-.hex:hover { z-index: 2; }
-.hex .label {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; text-align: center; gap: 2px; padding: 0 14%; pointer-events: none;
-  overflow: hidden; font-weight: 600;
-}
-.hex .label .name { font-size: 12px; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-.hex .label .big { font-size: 24px; font-weight: 800; }
-.hex .label .sub { font-size: 11px; font-weight: 600; }
-.hex .flow { pointer-events: none; }
-.hex .flow-line { font-size: 12px; font-weight: 500; text-anchor: middle; }
-.hex .flow-status { font-size: 10px; font-weight: 600; text-anchor: middle; opacity: 0.75; }
+/* home: the header keeps its size and a short window scrolls the page */
+.home { overflow-y: auto; }
+.home > * { flex-shrink: 0; }
+
+/* attention colours as text (thread cards, project dots) */
+.tone-fresh { color: var(--red-ink); }
+.tone-done { color: var(--green-ink); }
+.tone-inFlight { color: var(--accent-ink); }
+.tone-quiet { color: var(--muted); }
+
 .empty { padding: 24px 0; }
 
 /* modal */
@@ -201,16 +196,13 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
 .pair-code { font: 700 40px ui-monospace, monospace; letter-spacing: 4px; }
 
 /* Phone layout (Android, Phase 2). Narrow screens get the same decisions as
-   the iPhone app: a wrapping header, bigger hex labels, one-column thread. */
+   the iPhone app: a wrapping header, one project at a time, one-column thread. */
 @media (max-width: 600px) {
   .screen { padding: 10px; gap: 8px; }
   .title { font-size: 20px; }
   .btn { padding: 8px 12px; }
   .counts { gap: 8px; }
   .count { padding: 6px 10px; }
-  .hex .label .name { font-size: 14px; -webkit-line-clamp: 2; }
-  .hex .label .big { font-size: 28px; }
-  .hex .label .sub { font-size: 12px; }
   textarea { min-height: 120px; }
   .thread-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }
   /* Like the iPhone: messages fill the screen above a short action bar with

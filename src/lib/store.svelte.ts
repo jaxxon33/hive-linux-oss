@@ -1,7 +1,11 @@
 import { isWorking, type WorkingActivity } from './working'
 import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
-import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriagePayload, TriageThread, UsagePayload } from './types'
+import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriageChannel, TriagePayload, TriageThread, UsagePayload } from './types'
+import { splitOpen } from './carousel'
+import { parse } from './dates'
+import { splitQuiet } from './quiet'
+import { channelTone, threadTone, type Tone } from './tone'
 import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannels, threadsIn, type DeckQueue, type HiveFilter } from './triage'
 import { gx10Known, usageEnabled } from './usage'
 import { quotaFor, tileRing } from './agent-ring'
@@ -16,6 +20,7 @@ export type Route =
   | { name: 'channel'; channelId: string }
   | { name: 'thread'; rootId: string }
   | { name: 'filtered'; filter: HiveFilter }
+  | { name: 'projects' }
   | { name: 'quiet' }
   | { name: 'settings' }
   | { name: 'desktop' }
@@ -133,6 +138,8 @@ class Hive {
   /** Ticks every few seconds so relative times and GPU freshness stay current. */
   now = $state(Date.now())
   threadHandlers: ThreadHandlers | null = null
+  /** Where home was: the project in front, and how far each project is scrolled. */
+  homeView: { lead: string | null; scroll: Record<string, number> } = { lead: null, scroll: {} }
   deck: DeckQueue | null = $state(null)
   deckHandlers: DeckHandlers | null = null
   /** Set when a search hit should open, including one older than the newest page. */
@@ -179,6 +186,22 @@ class Hive {
 
   isFresh(t: TriageThread) {
     return isFresh(t, this.now)
+  }
+
+  threadTone(t: TriageThread): Tone {
+    return threadTone(t.status, this.isFresh(t), t.reportKind, (parse(t.followUp) ?? Infinity) <= this.now)
+  }
+
+  projectTone(c: TriageChannel): Tone {
+    const threads = (this.payload?.threads ?? []).filter((t) => t.channelId === c.channelId)
+    return channelTone(c.status, this.stats(c.channelId).fresh, threads.map((t) => this.threadTone(t)))
+  }
+
+  /** Home shows projects with something open or an agent working. `quiet` are the closed ones idle for a week. */
+  homeProjects() {
+    const working = (c: TriageChannel) => this.working({ channelId: c.channelId })
+    const { open, closed } = splitOpen(this.channels, (c) => working(c) || this.threadsIn(c.channelId).length > 0)
+    return { open, closed, quiet: splitQuiet(closed, (c) => this.projectTone(c) === 'quiet', this.now).quiet }
   }
 
   next(after: { rootId: string; channelId: string } | null) {
@@ -310,6 +333,7 @@ class Hive {
     this.undoOffer = null
     this.notice = null
     this.focusRequest = null
+    this.homeView = { lead: null, scroll: {} }
     this.desktopControlTicket++
     this.desktopControl = false
     this.desktopRead++

@@ -46,23 +46,16 @@ try {
  }};`
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Page.addScriptToEvaluateOnNewDocument',params:{source}})
  await wd('POST',`/session/${sid}/url`,{url:'http://127.0.0.1:19526'})
- await until('return !!document.querySelector("button.hex[data-working=true]")')
- const ringStyle=await exec('const ring=document.querySelector(".working-dash");const s=getComputedStyle(ring);return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform,animation:s.animationName}')
- assert.notEqual(ringStyle.stroke,'rgba(0, 0, 0, 0)','Working ring must be visible without hover')
- assert.notEqual(ringStyle.stroke,'transparent','Working ring must be visible without hover')
- assert.equal(ringStyle.width,'7px','Working ring must keep its own stroke width')
- assert.notEqual(ringStyle.animation,'none','Working ring must animate without hover')
- const firstHex=await wd('POST',`/session/${sid}/element`,{using:'css selector',value:'button.hex[data-working=true]'})
- await wd('POST',`/session/${sid}/actions`,{actions:[{type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:0,origin:firstHex,x:0,y:0}]}]})
- await wait(200)
- const hoveredStyle=await exec('const s=getComputedStyle(document.querySelector(".working-dash"));return {stroke:s.stroke,width:s.strokeWidth,transform:s.transform}')
- assert.equal(hoveredStyle.stroke,ringStyle.stroke,'Hover must not recolour the working ring')
- assert.equal(hoveredStyle.width,ringStyle.width,'Hover must not resize the working ring')
- assert.equal(hoveredStyle.transform,ringStyle.transform,'Hover must not move the working ring')
+ await until('return !!document.querySelector(".thread-card[data-working=true]")')
+ // The project and the thread both show it without hover, and the border glows.
+ assert.equal(await exec('return !!document.querySelector(".project[data-working=true] .head .working-bars")'),true)
+ const cardStyle=await exec(`const s=getComputedStyle(document.querySelector('[data-testid="thread-${root}"]'));return {halo:s.boxShadow,border:s.borderColor,bars:getComputedStyle(document.querySelector('[data-testid="thread-${root}"] .working-bars rect')).animationName}`)
+ assert.match(cardStyle.halo,/inset/,'A working card must glow without hover')
+ assert.notEqual(cardStyle.bars,'none','The bars must move')
 
- await exec('document.querySelector("button.hex").click()')
- await until(`return !!document.querySelector('[data-testid="hex-${root}"][data-working=true]')`)
- await exec(`document.querySelector('[data-testid="hex-${root}"]').click()`)
+ await exec('document.querySelector(".project .head").click()')
+ await until(`return !!document.querySelector('[data-testid="thread-${root}"][data-working=true]')`)
+ await exec(`document.querySelector('[data-testid="thread-${root}"]').click()`)
  await until(`return document.querySelector('[data-testid="recipient-${alpha}"]')?.classList.contains('agent-working')`)
  const subject=await exec(`const s=document.querySelector('[data-testid="thread-subject"]');const r=s.getBoundingClientRect();return {text:s.textContent,top:r.top,inActions:!!s.closest('.actions')}`)
  assert.equal(subject.text,'Implement live working indicators','Thread subject leads the side column')
@@ -133,18 +126,18 @@ try {
  assert.doesNotMatch(idle.label,/Working/)
  assert.equal(await exec('return window.triageReads'),beforeRemoval,'Activity-only changes must not fetch full triage')
  await exec('document.querySelector("button.btn").click()')
- await until('return !!document.querySelector("button.hex")')
- assert.equal(await exec('return !!document.querySelector(".working-ring")'),false)
+ await until('return !!document.querySelector(".thread-card")')
+ assert.equal(await exec('return !!document.querySelector(".working-bars")'),false)
  await exec(`window.newThreads=[{rootId:'${'3'.repeat(64)}',channelId:'${channel}',rootAt:new Date().toISOString(),lastAt:new Date().toISOString(),lastId:'${'3'.repeat(64)}',rootSnippet:'A new thread from another device',lastSnippet:'A new thread from another device',status:'in_flight',count:1}];window.dataVersion=1`);
- await until(`return !!document.querySelector('[data-testid="hex-${'3'.repeat(64)}"]')`);
- // Turn both agents back on, then display the project cells for visual inspection.
+ await until(`return !!document.querySelector('[data-testid="thread-${'3'.repeat(64)}"]')`);
+ // Turn both agents back on, then display home for visual inspection.
  await exec(`window.activityEntries=[{channelId:'${channel}',rootId:'${root}',pubkey:'${alpha}',expiresAt:new Date(Date.now()+3600000).toISOString()}]`)
- await until('return !!document.querySelector(".working-ring")')
+ await until('return !!document.querySelector(".thread-card.working")')
  const cells=await wd('GET',`/session/${sid}/screenshot`)
  writeFileSync('/tmp/sol-working-shots/cells-working.png',Buffer.from(cells,'base64'))
  await wd('POST',`/session/${sid}/goog/cdp/execute`,{cmd:'Emulation.setEmulatedMedia',params:{features:[{name:'prefers-reduced-motion',value:'reduce'}]}})
- assert.equal(await exec('return getComputedStyle(document.querySelector(".working-dash")).display'),'none')
- console.log('PASS: project/thread rings; phone border pulses with badge; exact agent; unrelated agent idle; removal clears rings/buttons; Reduce Motion static; new thread arrives from notification; activity changes avoid full triage reads')
+ assert.equal(await exec('return getComputedStyle(document.querySelector(".working-bars rect")).animationName'),'none')
+ console.log('PASS: project/thread indicators; phone border pulses with badge; exact agent; unrelated agent idle; removal clears them; Reduce Motion static; new thread arrives from notification; activity changes avoid full triage reads')
 } finally {
  if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
  for(const child of children)child.kill()
