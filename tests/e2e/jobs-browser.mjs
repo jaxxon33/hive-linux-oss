@@ -26,7 +26,7 @@ function cdp(method, params = {}, target = session) {
     chrome.stdio[3].write(JSON.stringify({id,method,params,...(target ? {sessionId:target}:{})})+'\0')
   })
 }
-const CH_ID = '33333333-3333-4333-8333-333333333333'
+const CH_ID = 'c0ffee00-0000-4000-8000-000000000033'
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms))
 async function evaluate(expression) {
   const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})
@@ -49,7 +49,7 @@ try {
     {id:'health',name:'Worker health check',host:'worker',schedule:'Every minute',enabled:true,result:'failed',lastRunAt:now(),nextRunAt:now(),controllable:true,error:null},
     {id:'stills',name:'Scheduled snapshots',host:'camera-host',schedule:'Daily at 09:00 (UTC)',enabled:false,result:'ok',lastRunAt:now(),nextRunAt:null,controllable:true,error:null},
     {id:'disk',name:'Build host disk check',host:'build-host',schedule:'Every 5 minutes',enabled:null,result:'unknown',lastRunAt:null,nextRunAt:null,controllable:true,error:'Host is unavailable'}];
-  const CH='33333333-3333-4333-8333-333333333333';
+  const CH='c0ffee00-0000-4000-8000-000000000033';
   window.routineRows=[
     {id:'6227e142-2c01-444e-a186-bca47faf27c5',name:'Morning backups',ownerPubkey:'a'.repeat(64),channelId:CH,channelName:'ops',text:'@Fixture Agent check the backups',cron:'0 20 * * *',interval:null,description:'hive-routine v1 repeat=daily tz=UTC at=20:00',enabled:true,editable:true,revision:'b'.repeat(64),nextRunAt:now(),updatedAt:now(),lastRun:{status:'completed',result:'noReply',startedAt:now(),error:null,messageId:'c'.repeat(64),replies:0}},
     {id:'6ad72669-749c-4388-84c9-989735d68b61',name:'Made elsewhere',ownerPubkey:'a'.repeat(64),channelId:null,channelName:null,text:null,cron:'0 9 * * 1-5',interval:null,description:null,enabled:false,editable:false,revision:null,nextRunAt:null,updatedAt:null,lastRun:null}];

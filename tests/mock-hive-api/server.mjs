@@ -45,7 +45,7 @@ function fixtures() {
     channels: [
       chan('11111111-1111-4111-8111-111111111111', 'buzz-ui', 'needs_you', 2),
       chan('22222222-2222-4222-8222-222222222222', 'hive-desktop', 'in_flight', 0, 1),
-      chan('33333333-3333-4333-8333-333333333333', 'old-stuff', 'needs_you', 1),
+      chan('c0ffee00-0000-4000-8000-000000000033', 'old-stuff', 'needs_you', 1),
       chan('44444444-4444-4444-8444-444444444444', 'docs', 'settled'),
       chan('55555555-5555-4555-8555-555555555555', 'bee', 'settled', 0, 0, 'dm'),
     ],
@@ -54,7 +54,7 @@ function fixtures() {
       thr(R('2'), '11111111-1111-4111-8111-111111111111', 'buzz-ui', { rootSnippet: 'Should we ship?', reportKind: 'question', lastId: R('2'), lastAt: hoursAgo(300) }),
       thr(R('3'), '22222222-2222-4222-8222-222222222222', 'hive-desktop', { status: 'in_flight', rootSnippet: 'Agent working', waiting: { since: hoursAgo(20), due: hoursAgo(2), overdue: true, source: 'agent' } }),
       thr(R('5'), '22222222-2222-4222-8222-222222222222', 'hive-desktop', { status: 'in_flight', rootSnippet: 'Suggested close', proposal: { id: 'prop-5', verdict: 'settle', reason: 'finished', stale: false } }),
-      thr(R('4'), '33333333-3333-4333-8333-333333333333', 'old-stuff', { rootSnippet: 'Old backlog', lastAt: hoursAgo(400), rootAt: hoursAgo(401) }),
+      thr(R('4'), 'c0ffee00-0000-4000-8000-000000000033', 'old-stuff', { rootSnippet: 'Old backlog', lastAt: hoursAgo(400), rootAt: hoursAgo(401) }),
     ],
     members: {
       '11111111-1111-4111-8111-111111111111': [
