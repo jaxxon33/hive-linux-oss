@@ -41,17 +41,20 @@
   .agent-tile { display:flex; align-items:center; gap:8px; width:140px; height:48px; padding:0 8px; text-align:left;
     background:var(--agent-fill); border:1px solid var(--agent-border); border-radius:10px; }
   .agent-tile:hover { border-color:var(--agent-bright); }
-  /* The phone's scrolling row can clip the outer halo. Light the inside edge too. */
-  .agent-tile.agent-working { border-color:var(--agent-bright);
-    box-shadow:inset 0 0 5px var(--agent-bright), 0 0 6px var(--agent-bright); }
   .agent-tile[aria-pressed=true] { border-color:var(--agent-bright); border-width:2px; background:var(--agent-fill-on); color:var(--text); font-weight:400; }
+  /* Fade just the edge and halo. Keep both inside the scrolling row when it clips. */
+  .agent-tile.agent-working { position:relative; border-color:transparent; }
+  .agent-working::before { content:''; position:absolute; inset:-1px; border-radius:inherit;
+    pointer-events:none; border:2px solid var(--agent-bright);
+    box-shadow:inset 0 0 5px var(--agent-bright), 0 0 6px var(--agent-bright); }
+  .agent-working[aria-pressed=true]::before { inset:-2px; }
   .agent-tile:focus-visible { outline:2px solid white; outline-offset:3px; }
   .badge { position:relative; flex:none; width:28px; height:28px; border-radius:50%; background:var(--agent-badge);
     color:white; font-weight:700; font-size:13px; display:grid; place-items:center; }
   .badge.blocked { color:rgb(255 255 255 / 0.45); background:color-mix(in srgb, var(--agent-badge) 45%, black); }
   .agent-working .badge::before { content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none;
-    background:radial-gradient(circle closest-side, transparent 48%, rgb(255 255 255 / 0.85));
-    animation:agent-glow 1.1s ease-in-out infinite alternate; }
+    background:radial-gradient(circle closest-side, transparent 48%, rgb(255 255 255 / 0.85)); }
+  .agent-working::before, .agent-working .badge::before { animation:agent-glow 1.1s ease-in-out infinite alternate; }
   /* The pace tick sticks out past the ring (Paul, 2026-12-16), so the svg must not clip it. */
   .quota { position:absolute; inset:-4px; width:36px; height:36px; transform:rotate(-90deg); pointer-events:none; overflow:visible; }
   .quota circle { fill:none; stroke-width:3; }
@@ -65,5 +68,5 @@
   .working { font-size:11px; color:var(--agent-bright); line-height:1.1; }
   .selected-mark { color:var(--agent-bright); font-weight:700; }
   @keyframes agent-glow { from { opacity:0.35; } to { opacity:1; } }
-  @media (prefers-reduced-motion:reduce) { .agent-working .badge::before { animation:none; } }
+  @media (prefers-reduced-motion:reduce) { .agent-working::before, .agent-working .badge::before { animation:none; } }
 </style>
