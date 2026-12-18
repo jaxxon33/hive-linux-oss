@@ -87,7 +87,7 @@ try {
   for(let n=0;n<50;n++){try{if((await fetch('http://127.0.0.1:19538')).ok)break}catch{}await delay(100)}
   await cdp('Page.navigate',{url:'http://127.0.0.1:19538'})
   await until(`document.body.textContent.includes('Fixture project')`)
-  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.includes('#Fixture project')).click()`)
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.matches(".project .head")&&b.getAttribute("aria-label")?.includes("#Fixture project")).click()`)
   await until(`!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Canvas')`)
   await clickText('Canvas')
   await until(`!!document.querySelector('[data-testid="project-canvas"]')`)
@@ -122,7 +122,7 @@ try {
   await until(`document.body.textContent.includes('Restarted Fixture agent.')`)
   assert.equal(await evaluate(`window.toolCalls.filter(c=>c.cmd==='agent_restart').length`),1)
   await clickText('Close');await clickText('← Back')
-  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.includes('#Fixture project')).click()`)
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.matches(".project .head")&&b.getAttribute("aria-label")?.includes("#Fixture project")).click()`)
   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.includes('Review the proposed plan')).click()`)
   await until(`document.querySelector('[data-testid="messages"]')?.textContent.includes('Please review this plan.')`)
   assert.equal(await evaluate(`document.querySelector('.reaction-row')`),null,'Messages without reactions have no empty emoji row')

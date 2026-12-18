@@ -48,7 +48,7 @@ try {
  await wd('POST',`/session/${sid}/url`,{url:'http://127.0.0.1:19526'})
  await until('return !!document.querySelector(".thread-card[data-working=true]")')
  // The project and the thread both show it without hover, and the border glows.
- assert.equal(await exec('return !!document.querySelector(".project[data-working=true] .head .working-bars")'),true)
+ assert.equal(await exec('return !!document.querySelector("[role=tab] .working-bars")'),true)
  const cardStyle=await exec(`const s=getComputedStyle(document.querySelector('[data-testid="thread-${root}"]'));return {halo:s.boxShadow,border:s.borderColor,bars:getComputedStyle(document.querySelector('[data-testid="thread-${root}"] .working-bars rect')).animationName}`)
  assert.match(cardStyle.halo,/inset/,'A working card must glow without hover')
  assert.notEqual(cardStyle.bars,'none','The bars must move')

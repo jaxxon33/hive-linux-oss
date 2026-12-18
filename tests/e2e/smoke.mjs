@@ -190,7 +190,7 @@ async function main() {
   // ---- thread reading + Settle rule ----
   // Read up to the first message, so the thread opens below it with newer ones left.
   await exec(`localStorage.setItem('hive.lastRead.${'1'.repeat(64)}', 'e1')`)
-  await clickText('.project .head', '#buzz-ui')
+  await clickText('.project[aria-label="#buzz-ui"] .head', '')
   await waitText('Long thread to read')
   await clickText('.thread-card .name', 'Long thread')
   await waitSel('[data-testid=messages] [data-event]')
@@ -272,7 +272,7 @@ async function main() {
   await waitSel('.project .head')
 
   // ---- accept a suggested settlement (owner-only, NIP-98) ----
-  await clickText('.project .head', '#hive-desktop')
+  await clickText('.project[aria-label="#hive-desktop"] .head', '')
   await clickText('.thread-card .name', 'Suggested close')
   await waitText('Fizz suggests settle: finished')
   await waitFor(async () => !(await exec('return [...document.querySelectorAll("button")].find(b=>b.innerText.startsWith("Accept suggested")).disabled')), 'accept enabled')

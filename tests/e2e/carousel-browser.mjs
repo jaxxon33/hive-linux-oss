@@ -78,10 +78,15 @@ try {
   assert.ok(perPage >= 3, 'a 1280 px window shows at least three projects')
   assert.equal(await exec('return document.querySelectorAll(".project").length'), 6, 'only projects with something open')
   assert.equal(await exec('return document.querySelector("[data-testid=project-range]").textContent'), `1–${perPage} of 6`)
-  assert.equal(await exec('return document.querySelector("[data-testid=desktop-open]").textContent.trim()'), 'Desktop · Agent · Alpha Bee')
+  assert.equal(await exec('return document.querySelector("[data-testid=desktop-open]").getAttribute("aria-label")'), 'Desktop, Agent · Alpha Bee')
   assert.match(await exec('return document.querySelector("[data-testid=quiet-projects]").textContent'), /2/)
-  assert.equal(await exec('return document.querySelector("[data-testid=project-buzz-ui] .badge").textContent'), '11')
-  assert.match(await exec('return document.querySelector("[data-testid=project-queue] .head").textContent'), /\+1 old/)
+  assert.equal(await exec('return document.querySelector("[data-testid=tab-buzz-ui] .badge").textContent'), '11')
+  assert.match(await exec('return document.querySelector("[data-testid=tab-queue]").textContent'), /\+1 old/)
+  // As on a phone, the project names are tabs on the All projects line, and those on screen are highlighted.
+  const tabsShown = () => exec('return [...document.querySelectorAll("[role=tab][aria-selected=true]")].map(t=>t.dataset.testid.slice(4))')
+  assert.deepEqual(await tabsShown(), await onScreen())
+  assert.ok(await exec('const a=document.querySelector("[data-testid=all-projects]").getBoundingClientRect(),t=document.querySelector("[data-testid=tab-buzz-ui]").getBoundingClientRect(),l=document.querySelector(".lane").getBoundingClientRect();return Math.abs((a.top+a.bottom)/2-(t.top+t.bottom)/2)<4&&t.bottom<=l.top'), 'tabs share the All projects row, above the columns')
+  assert.equal(await exec('return document.querySelector("[data-testid=project-buzz-ui] .head").textContent.trim()'), '12 open threads · Project tools')
   assert.equal(await exec('return document.querySelector("[data-testid=thread-queue2] .status").textContent.trim()'), 'Waiting too long')
   assert.notEqual(await exec('return getComputedStyle(document.querySelector("[data-testid=thread-buzz-ui3]")).boxShadow'), 'none', 'working card glows')
   assert.equal(await exec('return getComputedStyle(document.querySelector("[data-testid=thread-buzz-ui1]")).boxShadow'), 'none')
@@ -92,6 +97,15 @@ try {
   await showing(['buzz-ui', 'queue', 'general', 'shed', 'bee', 'date'].slice(6 - perPage), 'next page ends on the last project')
   assert.equal(await exec('return document.querySelector("[aria-label=\\"Next projects\\"]").disabled'), true)
   await click('[aria-label="Previous projects"]')
+  await showing(['buzz-ui', 'queue', 'general', 'shed'].slice(0, perPage))
+
+  // A tab on screen moves nothing; one off screen brings its project in, no further than needed.
+  await click('[data-testid=tab-queue]'); await wait(800)
+  await showing(['buzz-ui', 'queue', 'general', 'shed'].slice(0, perPage), 'a tab on screen moves nothing')
+  await click('[data-testid=tab-date]')
+  await showing(['buzz-ui', 'queue', 'general', 'shed', 'bee', 'date'].slice(6 - perPage), 'a tab off screen brings its project in')
+  assert.deepEqual(await tabsShown(), await onScreen())
+  await click('[data-testid=tab-buzz-ui]')
   await showing(['buzz-ui', 'queue', 'general', 'shed'].slice(0, perPage))
 
   // Keyboard: down into the threads, right to the next project, Enter opens.

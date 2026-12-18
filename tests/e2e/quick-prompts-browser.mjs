@@ -100,7 +100,7 @@ try {
   await until(`document.body.textContent.includes('Fixture project')`)
 
   // 1. Open project -> New Thread composer
-  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.includes('#Fixture project')).click()`)
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.matches(".project .head")&&b.getAttribute("aria-label")?.includes("#Fixture project")).click()`)
   await until(`!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='New Thread')`)
   await clickText('New Thread')
   await until(`!!document.querySelector('[data-testid="composer-quick-continue"]')`)
