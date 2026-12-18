@@ -1,52 +1,47 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { PROGRESS_LABEL, latestReply, progressTone, type ProgressCard } from '../lib/progress'
-  import { approvalAction, approvalDecision, type ApprovalDecision } from '../lib/approvals'
-  import { hasReceipt, parseProposal, proposalProblem, proposalSummary } from '../lib/routineProposal'
+  import type { ApprovalDecision } from '../lib/approvals'
+  import { proposalProblem, proposalSummary } from '../lib/routineProposal'
   import { toneFill, toneInk } from '../lib/tone'
   import type { ThreadEvent } from '../lib/types'
 
   // Owner request (2026-10-15): an agent's replies to one ask in a single card. The newest
-  // reply sits on top under the state from its "Status:" line; earlier replies open on click.
-  // Owner request (2026-11-17, approval cards): when that newest reply asks for approval the card
-  // shows the action with Approve/Deny. A decision is read back from the thread, and an
-  // older request yields its buttons to the agent's newest one.
+  // reply sits on top under the state from hive-api; earlier replies open on click.
+  // Owner request (2026-11-17, approval cards): hive-api parses the Approve: line,
+  // recorded decision, superseding state, and routine proposal; the card draws them
+  // and still re-checks routine safety on device before signing.
   let {
     card,
     row,
-    events = [],
     ownerPubkey,
     canApprove = false,
-    latestRequestId = null,
     ondecide,
   }: {
     card: ProgressCard
     row: Snippet<[ThreadEvent]>
-    /** Thread order, oldest first; used to read the decision back. */
-    events?: ThreadEvent[]
     ownerPubkey?: string | null
     /** This device can sign the owner's reply. */
     canApprove?: boolean
-    /** The newest request event ID from this card's agent, when it has one. */
-    latestRequestId?: string | null
     ondecide?: (decision: ApprovalDecision, note?: string) => Promise<void>
   } = $props()
 
   let showEarlier = $state(false)
   const tone = $derived(progressTone(card.state))
   const earlier = $derived(card.replies.slice(0, -1).reverse())
-  const action = $derived(approvalAction(latestReply(card).content))
-  const decision = $derived(action ? approvalDecision(events, card, ownerPubkey) : null)
+  const approval = $derived(card.approval ?? null)
+  const action = $derived(approval?.action ?? null)
+  const decision = $derived(approval?.decision ?? null)
   // Routines from chat (2026-11-23): a proposal's Approve creates the routine.
-  const proposal = $derived(action ? parseProposal(latestReply(card).content) : null)
-  const problem = $derived(proposal ? proposalProblem(proposal, latestReply(card).pubkey, ownerPubkey) : null)
+  const proposal = $derived(approval?.routine ?? null)
+  const problem = $derived(
+    proposal ? (proposal.problem ?? proposalProblem(proposal, latestReply(card).pubkey, ownerPubkey)) : null,
+  )
   // "Routine created" needs the receipt a confirmed write adds to the reply; a
   // plain Approved (older client) leaves the card asking.
-  const created = $derived(proposal !== null && hasReceipt(events, latestReply(card).id, ownerPubkey))
+  const created = $derived(proposal?.created === true)
   const verdict = $derived(proposal !== null && decision === 'approved' && !created ? null : decision)
-  const superseded = $derived(
-    action !== null && latestRequestId !== null && latestRequestId !== latestReply(card).id,
-  )
+  const superseded = $derived(approval?.superseded === true)
   const askable = $derived(
     action !== null && verdict === null && !created && !superseded && canApprove && ondecide !== undefined,
   )

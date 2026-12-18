@@ -74,6 +74,53 @@ export interface TriagePayload {
   channels: TriageChannel[]
 }
 
+import type { RoutineSchedule } from './routines'
+
+export interface ChoiceQuestion {
+  prompt: string | null
+  options: string[]
+  multiple: boolean
+}
+
+export interface ParsedChoices {
+  questions: ChoiceQuestion[]
+  answered: boolean
+}
+
+export type ProgressState = 'inProgress' | 'question' | 'review' | 'done'
+
+export type ApprovalDecision = 'approved' | 'denied'
+
+export interface ParsedRoutineProposal {
+  name: string
+  schedule: RoutineSchedule
+  /** The `agent=` key from the `Every:` line, lowercased. */
+  agentPubkey: string
+  task: string
+  routineId?: string | null
+  problem?: string | null
+  created: boolean
+}
+
+export interface ParsedApproval {
+  action: string
+  decision: ApprovalDecision | null
+  superseded: boolean
+  routine?: ParsedRoutineProposal | null
+}
+
+export interface ParsedProgressCard {
+  agent: string
+  /** Event IDs from `events`, oldest first; never empty. */
+  replyIds: string[]
+  state: ProgressState
+  approval?: ParsedApproval | null
+}
+
+export type ParsedThreadItem =
+  | { kind: 'message'; eventId: string }
+  | { kind: 'card'; card: ParsedProgressCard }
+
 export interface ThreadEvent {
   id: string
   /** Author identity; hive-api always sends it. */
@@ -86,6 +133,8 @@ export interface ThreadEvent {
   mentionsOwner: boolean
   /** Image URLs from imeta tags; absent when empty. */
   images?: string[]
+  /** Parsed `Choices:` questions from hive-api, when present. */
+  choices?: ParsedChoices | null
 }
 
 export interface ThreadRead {
@@ -95,6 +144,8 @@ export interface ThreadRead {
   truncated?: boolean | null
   /** The server centered this page on a search hit older than the newest page. */
   anchored?: boolean | null
+  /** Events grouped into messages and progress cards by hive-api. */
+  items?: ParsedThreadItem[] | null
 }
 
 export interface SearchHit {

@@ -71,7 +71,22 @@ try {
       case 'api_gx10':return {ok:false,stale:true};
       case 'api_version':return {version:'preview',commit:'routine-proposal'};
       case 'api_chat_config':return {ownerPubkey:'${OWNER}',mediaHost:'relay.example'};
-      case 'api_thread':return {ownerPubkey:'${OWNER}',events:structuredClone(window.events),total:window.events.length,truncated:false};
+      case 'api_thread':{
+        const evs=structuredClone(window.events);
+        const ownerReplies=evs.slice(2).filter(e=>e.pubkey==='${OWNER}'&&e.replyTo==='${CARD}');
+        const approved=ownerReplies.some(e=>/approved:/i.test(e.content));
+        const created=ownerReplies.some(e=>/approved:/i.test(e.content)&&e.content.trim().endsWith(' — routine ${ROUTINE_ID}'));
+        const items=[
+          {kind:'message',eventId:'${ROOT}'},
+          {kind:'card',card:{agent:'Fixture Agent',replyIds:['${CARD}'],state:'review',approval:{
+            action:'create routine "Check backups"',decision:approved?'approved':null,superseded:false,
+            routine:{name:'Check backups',schedule:{repeat:'days',hour:7,minute:0,days:[1],everyHours:6,timeZone:'Australia/Melbourne'},
+              agentPubkey:'${AGENT}',task:'check the backups and tell me if any failed',routineId:'${ROUTINE_ID}',problem:null,created}
+          }}},
+          ...evs.slice(2).map(e=>({kind:'message',eventId:e.id}))
+        ];
+        return {ownerPubkey:'${OWNER}',events:evs,items,total:evs.length,truncated:false};
+      }
       case 'api_reactions':return {items:[],truncated:false};
       case 'api_members':return [{pubkey:'${OWNER}',role:'owner',label:'Owner',title:'Owner'},{pubkey:'${AGENT}',role:'bot',label:'Fixture Agent',title:'Fixture Agent'}];
       case 'api_agents':return [];
