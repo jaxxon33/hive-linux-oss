@@ -105,10 +105,18 @@
     })
   })
 
+  // Keep the tabs of the projects on screen in view, centred on the middle one.
   $effect(() => {
     void first
-    if (single) tabs?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    void columns
+    const on = tabs?.querySelectorAll<HTMLElement>('[aria-selected=true]') ?? []
+    on[Math.floor((on.length - 1) / 2)]?.scrollIntoView({ block: 'nearest', inline: 'center' })
   })
+  /** A tab brings its project on screen, moving no further than needed. */
+  function showTab(index: number) {
+    const target = Math.min(Math.max(0, ids.length - columns), firstShowing(index, first, columns))
+    if (target !== first) show(target)
+  }
 
   /** Each project keeps its own place, also after opening a thread and coming back. */
   function remember(node: HTMLElement, channelId: string) {
@@ -240,31 +248,27 @@
 
 <section class="carousel" aria-label="Projects" bind:this={section} bind:clientWidth={width} onkeydowncapture={guardHidden}>
   <div class="strip">
-    <button class="btn all" aria-label="All projects" data-testid="all-projects" onclick={() => hive.go({ name: 'projects' })}>{@render grid()}{#if !single}All projects{/if}</button>
+    <!-- The project names sit on this line as tabs, as on a phone (2026-12-18), so these two are icons. -->
+    <button class="btn all" aria-label="All projects" title="All projects" data-testid="all-projects" onclick={() => hive.go({ name: 'projects' })}>{@render grid()}</button>
     {#if hive.desktop}
       <button class="btn desk" class:held={agentHolds(hive.desktop)} class:draining={hive.desktop.state === 'draining'}
-        aria-label="Desktop, {holderLine(hive.desktop)}" data-testid="desktop-open" onclick={() => hive.go({ name: 'desktop' })}>
+        aria-label="Desktop, {holderLine(hive.desktop)}" title="Desktop · {holderLine(hive.desktop)}" data-testid="desktop-open" onclick={() => hive.go({ name: 'desktop' })}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v12H3zM9 20h6M12 16v4" /></svg>
-        {#if !single}Desktop · {holderLine(hive.desktop)}{/if}
       </button>
     {/if}
-    {#if single}
-      <div class="tabs" role="tablist" aria-label="Projects" bind:this={tabs}>
-        {#each channels as c, i (c.channelId)}
-          <button class="tab" role="tab" aria-selected={i === first} aria-label={described(c)} data-testid="tab-{c.channelId}" onclick={() => show(i)}>
-            <span>{c.channelType === 'dm' ? channelTitle(c) : c.channelName}</span>{@render counts(c)}
-          </button>
-        {/each}
-        {#if quiet}<button class="tab" data-testid="quiet-projects" aria-label="{quiet} quiet projects" onclick={() => hive.go({ name: 'quiet' })}><span>Quiet</span><span class="old">{quiet}</span></button>{/if}
-      </div>
-    {:else}
-      {#if quiet}<button class="btn" data-testid="quiet-projects" aria-label="{quiet} quiet projects" onclick={() => hive.go({ name: 'quiet' })}>Quiet <span class="old">{quiet}</span></button>{/if}
+    <div class="tabs" role="tablist" aria-label="Projects" bind:this={tabs}>
+      {#each channels as c, i (c.channelId)}
+        <button class="tab" role="tab" aria-selected={i >= first && i < first + columns} aria-label={described(c)} data-testid="tab-{c.channelId}" onclick={() => showTab(i)}>
+          <span>{c.channelType === 'dm' ? channelTitle(c) : c.channelName}</span>{@render counts(c)}
+        </button>
+      {/each}
+      {#if quiet}<button class="tab" data-testid="quiet-projects" aria-label="{quiet} quiet projects" onclick={() => hive.go({ name: 'quiet' })}><span>Quiet</span><span class="old">{quiet}</span></button>{/if}
+    </div>
+    {#if !single && channels.length > columns}
       <span class="spacer"></span>
-      {#if channels.length > columns}
-        <span class="muted" data-testid="project-range" aria-live="polite">{rangeLabel(first, columns, channels.length)}</span>
-        <button class="btn icon" aria-label="Previous projects" disabled={first === 0} onclick={() => page(-1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
-        <button class="btn icon" aria-label="Next projects" disabled={first + columns >= channels.length} onclick={() => page(1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></button>
-      {/if}
+      <span class="muted" data-testid="project-range" aria-live="polite">{rangeLabel(first, columns, channels.length)}</span>
+      <button class="btn icon" aria-label="Previous projects" disabled={first === 0} onclick={() => page(-1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+      <button class="btn icon" aria-label="Next projects" disabled={first + columns >= channels.length} onclick={() => page(1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></button>
     {/if}
   </div>
 
@@ -278,11 +282,8 @@
       {@const threads = hive.threadsIn(c.channelId)}
       <section class="project" aria-label={channelTitle(c)} data-testid="project-{c.channelId}" data-working={hive.working({ channelId: c.channelId }) ? 'true' : undefined}>
         <button class="head" aria-label="{described(c)}. Project tools" onclick={() => openProject(c.channelId)}>
-          {#if single}
-            <span class="tools">{threads.length} open {threads.length === 1 ? 'thread' : 'threads'} · Project tools</span>
-          {:else}
-            <b>{channelTitle(c)}</b>{@render counts(c)}<span class="spacer"></span>
-          {/if}
+          <!-- The name and counts are on the project's tab. -->
+          <span class="tools">{threads.length} open {threads.length === 1 ? 'thread' : 'threads'} · Project tools</span><span class="spacer"></span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         </button>
         <div class="threads" use:remember={c.channelId}>
@@ -303,6 +304,7 @@
   .all :global(svg) { color: var(--accent); }
   .desk.held { background: var(--red); color: var(--dark); }
   .desk.draining { background: var(--yellow); color: var(--dark); }
+  .strip > .muted { flex: none; white-space: nowrap; }
   .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .tab { display: inline-flex; align-items: center; gap: 6px; flex: none; background: none; border: 1px solid transparent; border-radius: 10px; padding: 8px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
   .tab[aria-selected='true'] { background: var(--card); border-color: var(--accent); color: var(--text); }
@@ -314,13 +316,12 @@
     scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
   .lane::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
   .project { scroll-snap-align: start; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--elevated); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
-  .head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; background: none; border: 0; text-align: left; min-width: 0; }
-  .head b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head:hover b, .head:hover .tools { text-decoration: underline; }
-  .head > svg { color: var(--muted); flex: none; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 6px; background: none; border: 0; text-align: left; min-width: 0; color: var(--accent); font-weight: 600; }
+  .tools { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head:hover .tools { text-decoration: underline; }
+  .head > svg { color: inherit; flex: none; }
   .threads { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 8px; align-content: start; padding: 4px 10px 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior-y: contain; }
   .single .project { background: none; border: 0; border-radius: 0; }
-  .single .head { padding: 2px 4px 6px; color: var(--accent); font-weight: 600; }
-  .single .head > svg { color: inherit; }
+  .single .head { padding: 2px 4px 6px; }
   .single .threads { padding: 4px 4px 16px; gap: 10px; }
 </style>
