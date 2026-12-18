@@ -18,10 +18,10 @@
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { SNOOZE_PRESETS, canWake, channelTitle, localInputValue, snoozeTimeSuggestion, snoozeUntilIso, threadStatusLine } from '../lib/triage'
   import type { Member, ThreadEvent, ThreadRead } from '../lib/types'
-  import { isOwner, itemKey, latestReply, threadItems, type ProgressCard as ProgressCardData } from '../lib/progress'
-  import { approvalAction, approvalReply, latestApprovalIds, type ApprovalDecision } from '../lib/approvals'
-  import { answersOnTap, choiceQuestions, choiceReplyText, choiceSummary, choicesComplete, offersQuickReply, quickReplyAnswered, togglePick, type ChoiceQuestion } from '../lib/quick-replies'
-  import { parseProposal, proposalDraft, proposalProblem, proposalRoutineId, receiptNote, type RoutineProposal } from '../lib/routineProposal'
+  import { isOwner, itemKey, latestReply, threadItemsFromRead, type ProgressCard as ProgressCardData } from '../lib/progress'
+  import { approvalReply, type ApprovalDecision } from '../lib/approvals'
+  import { answersOnTap, choiceReplyText, choiceSummary, choicesComplete, eventChoices, offersQuickReply, quickReplyAnswered, togglePick, type ChoiceQuestion } from '../lib/quick-replies'
+  import { proposalDraft, proposalProblem, proposalRoutineId, receiptNote, type RoutineProposal } from '../lib/routineProposal'
   import Reactions from './Reactions.svelte'
   import type { ReactionSnapshot } from '../lib/tools'
   import AgentTile from './AgentTile.svelte'
@@ -201,7 +201,7 @@
 
   const events = $derived(read?.events ?? [])
   // Search results show the plain thread so the hit is never folded into a card.
-  const items = $derived(highlightId ? events.map((event) => ({ kind: 'message' as const, event })) : threadItems(events, read?.ownerPubkey))
+  const items = $derived(highlightId ? events.map((event) => ({ kind: 'message' as const, event })) : threadItemsFromRead(read))
 
   // Re-measure when the viewport or any message changes size (screenshots load late).
   $effect(() => {
@@ -333,19 +333,16 @@
     }
   }
 
-  /** The newest approval request per agent; older ones lose their buttons. */
-  const approvalHeads = $derived(latestApprovalIds(items))
-
   // Approval cards (2026-11-17): the tap posts the owner's signed reply tied
   // to the request event itself; the agent acts only on that reply.
   async function decideApproval(card: ProgressCardData, decision: ApprovalDecision, note?: string) {
     if (!thread) return
     const last = latestReply(card)
-    const action = approvalAction(last.content)
+    const action = card.approval?.action ?? null
     if (!action) return
     const recipient = last.pubkey
     if (!recipient) throw new Error('Cannot identify the agent to notify.')
-    const proposal = decision === 'approved' ? parseProposal(last.content) : null
+    const proposal = decision === 'approved' ? (card.approval?.routine ?? null) : null
     if (proposal) {
       // The routine first, then the reply with its receipt, in one Rust call on one connection.
       await createProposedRoutine(proposal, card.agent, action, last.id, recipient, thread.channelId, thread.rootId)
@@ -358,17 +355,17 @@
   function quickOwner(event: ThreadEvent): string | null {
     const owner = read?.ownerPubkey
     if (!thread || !owner || !hive.signing.saved || hive.signing.pubkey !== owner ||
-        !event.pubkey || owner === event.pubkey || !offersQuickReply(event.content)) return null
+        !event.pubkey || owner === event.pubkey || !offersQuickReply(event)) return null
     return members.some(member => member.pubkey === event.pubkey && member.role === 'bot') ? owner : null
   }
 
-  function answered(event: ThreadEvent, owner: string): boolean {
-    return !!quickDelivered[event.id] || quickReplyAnswered(event, events, owner)
+  function answered(event: ThreadEvent): boolean {
+    return !!quickDelivered[event.id] || quickReplyAnswered(event)
   }
 
   function sendChoices(event: ThreadEvent, questions: ChoiceQuestion[], picks: string[][]) {
     const owner = quickOwner(event)
-    if (thread && owner && !answered(event, owner) && choicesComplete(questions, picks)) {
+    if (thread && owner && !answered(event) && choicesComplete(questions, picks)) {
       scheduleQuickReply({ event, text: choiceReplyText(event.label, questions, picks),
         summary: choiceSummary(questions, picks), owner, channelId: thread.channelId, rootId })
     }
@@ -404,11 +401,12 @@
     delete quickFailures[event.id]
     try {
       const latest = await api.thread(selection.rootId, event.id)
-      if (latest.ownerPubkey !== owner || !latest.events.some(current =>
-          current.id === event.id && current.pubkey === event.pubkey && offersQuickReply(current.content))) {
+      const current = latest.events.find(candidate =>
+        candidate.id === event.id && candidate.pubkey === event.pubkey && offersQuickReply(candidate))
+      if (latest.ownerPubkey !== owner || !current) {
         throw new Error('This question could not be verified.')
       }
-      if (!quickReplyAnswered(event, latest.events, owner)) {
+      if (!quickReplyAnswered(current)) {
         await api.sendMessage(channelId, selection.rootId, selection.text, [event.pubkey], event.id)
       }
       quickDelivered[event.id] = true
@@ -493,7 +491,7 @@
         <div class="relative" role="group" aria-label={owner ? `Question from ${event.label}` : undefined}>
           <Message {event} {rootId} {mentionNames} ownerPubkey={read?.ownerPubkey} {ownerName} {mediaHost} now={hive.now} highlight={event.id === highlightId} />
           {#if owner}
-            {#if answered(event, owner)}
+            {#if answered(event)}
               <span class="muted small" data-testid="quick-reply-answered-{event.id}">Answered</span>
             {:else if quickFailures[event.id]}
               <div class="buttons">
@@ -503,7 +501,7 @@
                 <button class="btn" disabled={!!quickPending || quickSending} onclick={() => delete quickFailures[event.id]}>Choose again</button>
               </div>
             {:else}
-              {@const questions = choiceQuestions(event.content)}
+              {@const questions = eventChoices(event)}
               {@const picks = questions.map((_, i) => quickPicks[event.id]?.[i] ?? [])}
               <div data-testid="quick-replies-{event.id}">
                 {#each questions as question, index}
@@ -537,7 +535,7 @@
         <Reactions {event} snapshot={reactions} />
       {/snippet}
       {#each items as item (itemKey(item))}
-        {#if item.kind === 'message'}{@render row(item.event)}{:else}<ProgressCard card={item.card} {row} events={events} ownerPubkey={read?.ownerPubkey} canApprove={hive.canTriage && !!read?.ownerPubkey} latestRequestId={approvalHeads.get(item.card.agent) ?? null} ondecide={(decision, note) => decideApproval(item.card, decision, note)} />{/if}
+        {#if item.kind === 'message'}{@render row(item.event)}{:else}<ProgressCard card={item.card} {row} ownerPubkey={read?.ownerPubkey} canApprove={hive.canTriage && !!read?.ownerPubkey} ondecide={(decision, note) => decideApproval(item.card, decision, note)} />{/if}
       {/each}
     </div>
 

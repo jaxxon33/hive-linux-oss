@@ -1,19 +1,19 @@
 import type { Tone } from './tone'
-import type { ThreadEvent } from './types'
+import type { ParsedApproval, ProgressState, ThreadEvent, ThreadRead } from './types'
+
+export type { ProgressState } from './types'
 
 /**
  * Owner request (2026-10-15): one card per task instead of a pile of agent replies.
- * A card starts when the owner @mentions an agent and holds that agent's replies
- * up to its next "Status:" line. Anything that doesn't clearly belong to a
- * task stays a normal message. Mirrors hive-apple ProgressCards.swift.
+ * Grouping and status parsing live in hive-api (`ThreadRead.items`); the client
+ * resolves event IDs and renders the result.
  */
-export type ProgressState = 'inProgress' | 'question' | 'review' | 'done'
-
 export interface ProgressCard {
   agent: string
   /** Oldest first; never empty. */
   replies: ThreadEvent[]
   state: ProgressState
+  approval?: ParsedApproval | null
 }
 
 export type ThreadItem = { kind: 'message'; event: ThreadEvent } | { kind: 'card'; card: ProgressCard }
@@ -33,50 +33,33 @@ export function progressTone(state: ProgressState): Tone {
 export const isOwner = (e: ThreadEvent, ownerPubkey?: string | null) =>
   !!ownerPubkey && !!e.pubkey && e.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
 
-/** The state from a reply's last non-empty line, e.g. "Status: done". */
-export function progressStatus(content: string): ProgressState | null {
-  const line = content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop()
-  const match = line?.replace(/[*_]/g, '').match(/^status:\s*(done|question|review)(?!\p{L})/iu)
-  return match ? (match[1].toLowerCase() as ProgressState) : null
-}
-
-export function mentions(content: string, name: string): boolean {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![\\p{L}\\p{N}_])@${escaped}(?![\\p{L}\\p{N}_-])`, 'iu').test(content)
-}
-
 export const latestReply = (card: ProgressCard) => card.replies[card.replies.length - 1]
 export const itemKey = (item: ThreadItem) => (item.kind === 'message' ? item.event.id : latestReply(item.card).id)
 
-/** Cards sit where their latest reply is, so the newest state reads last. */
-export function threadItems(events: ThreadEvent[], ownerPubkey?: string | null): ThreadItem[] {
-  const agents = [...new Set(events.filter((e) => !isOwner(e, ownerPubkey)).map((e) => e.label))]
-  const open = new Map<string, ThreadEvent[]>()
-  const cards: ProgressCard[] = []
-  const close = (agent: string, state: ProgressState) => {
-    const replies = open.get(agent)
-    open.delete(agent)
-    if (replies?.length) cards.push({ agent, replies, state })
-  }
-  for (const event of events) {
-    if (isOwner(event, ownerPubkey)) {
-      // A new ask while a card is open joins the same task.
-      for (const agent of agents) if (!open.has(agent) && mentions(event.content, agent)) open.set(agent, [])
-    } else if (open.has(event.label)) {
-      open.get(event.label)!.push(event)
-      const state = progressStatus(event.content)
-      if (state) close(event.label, state)
-    }
-  }
-  for (const agent of [...open.keys()].sort()) close(agent, 'inProgress')
-
-  const cardFor = new Map(cards.map((c) => [latestReply(c).id, c]))
-  const grouped = new Set(cards.flatMap((c) => c.replies.map((r) => r.id)))
+/** Resolve hive-api's parsed `items` against `events`, falling back to flat messages on older servers. */
+export function threadItemsFromRead(read: ThreadRead | null | undefined): ThreadItem[] {
+  if (!read) return []
+  if (!read.items) return read.events.map((event) => ({ kind: 'message' as const, event }))
+  const byId = new Map(read.events.map((event) => [event.id, event]))
   const items: ThreadItem[] = []
-  for (const event of events) {
-    const card = cardFor.get(event.id)
-    if (card) items.push({ kind: 'card', card })
-    else if (!grouped.has(event.id)) items.push({ kind: 'message', event })
+  for (const raw of read.items) {
+    if (raw.kind === 'message') {
+      const event = byId.get(raw.eventId)
+      if (event) items.push({ kind: 'message', event })
+    } else {
+      const replies = raw.card.replyIds.map((id) => byId.get(id)).filter((e): e is ThreadEvent => !!e)
+      if (replies.length) {
+        items.push({
+          kind: 'card',
+          card: {
+            agent: raw.card.agent,
+            replies,
+            state: raw.card.state,
+            approval: raw.card.approval ?? null,
+          },
+        })
+      }
+    }
   }
   return items
 }

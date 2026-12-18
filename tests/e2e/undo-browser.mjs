@@ -44,14 +44,14 @@ try {
  case 'api_members':return [{pubkey:'${agent}',role:'bot',title:'Codex'}];
  case 'api_reactions':return {items:[],truncated:false};
  case 'api_thread':{
-   const event=(id,content)=>({id,label:'Codex',pubkey:'${agent}',createdAt:now(),content,mentionsOwner:true});
+   const event=(id,content,choices)=>({id,label:'Codex',pubkey:'${agent}',createdAt:now(),content,mentionsOwner:true,...(choices?{choices}:{})});
    const events=args.root==='${asking}' ? [
-     event('${asking}','Continue?\\nChoices: Yes / No\\nStatus: question'),
+     event('${asking}','Continue?\\nChoices: Yes / No\\nStatus: question',{questions:[{prompt:'Continue?',options:['Yes','No'],multiple:false}],answered:false}),
      event('${ordinary}','Which build?\\nStatus: question'),
-     event('${choice}','Run checks?\\nChoices: Yes / No\\nStatus: review'),
-     event('${multi}','Two quick ones.\\n\\n**Which build?**\\nChoices: Beta / Release\\n\\nWhich devices?\\nChoices (all that apply): iPhone / iPad / Mac\\nStatus: question')
+     event('${choice}','Run checks?\\nChoices: Yes / No\\nStatus: review',{questions:[{prompt:'Run checks?',options:['Yes','No'],multiple:false}],answered:false}),
+     event('${multi}','Two quick ones.\\n\\n**Which build?**\\nChoices: Beta / Release\\n\\nWhich devices?\\nChoices (all that apply): iPhone / iPad / Mac\\nStatus: question',{questions:[{prompt:'Which build?',options:['Beta','Release'],multiple:false},{prompt:'Which devices?',options:['iPhone','iPad','Mac'],multiple:true}],answered:false})
    ] : [event(args.root,'Done.')];
-   return {ownerPubkey:'${owner}',events,total:events.length,truncated:false};
+   return {ownerPubkey:'${owner}',events,items:events.map(e=>({kind:'message',eventId:e.id})),total:events.length,truncated:false};
  }
  case 'send_message':window.replyCalls.push(args);return {status:'sent',eventId:'test-reply'};
  case 'triage_action':{
