@@ -8,6 +8,7 @@
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { APPEARANCES, theme } from '../lib/theme.svelte'
+  import { feedback } from '../lib/feedback.svelte'
 
   // The Android build keeps the key with the Android Keystore, not the Secret Service.
   const android = /Android/.test(navigator.userAgent)
@@ -247,6 +248,25 @@
           {/each}
         </div>
         <div class="small muted">Light is easier to read outdoors.</div>
+      </section>
+
+      <section>
+        <h2>Sound{feedback.supportsHaptics ? ' & haptics' : ''}</h2>
+        <div class="row" role="group" aria-label="Sound and haptics">
+          <button class="tile" aria-pressed={feedback.soundsEnabled} data-testid="toggle-sounds"
+            onclick={() => (feedback.soundsEnabled = !feedback.soundsEnabled)}>Sounds: {feedback.soundsEnabled ? 'On' : 'Off'}</button>
+          {#if feedback.supportsHaptics}
+            <button class="tile" aria-pressed={feedback.hapticsEnabled} data-testid="toggle-haptics"
+              onclick={() => (feedback.hapticsEnabled = !feedback.hapticsEnabled)}>Haptics: {feedback.hapticsEnabled ? 'On' : 'Off'}</button>
+          {/if}
+        </div>
+        <div class="small muted">
+          {#if android}
+            Short chimes for your actions and live replies. Follows your phone's ringer mode and never pauses media; toggling on plays a preview.
+          {:else}
+            Short chimes for your actions and live replies while Hive is open; toggling on plays a preview.
+          {/if}
+        </div>
       </section>
 
       {#if hive.hasServer && hive.usageOn}

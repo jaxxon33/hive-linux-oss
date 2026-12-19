@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte'
   import { relative } from '../lib/dates'
   import { hive, type DeckHandlers } from '../lib/store.svelte'
+  import { feedback } from '../lib/feedback.svelte'
   import {
     channelTitle,
     deckEndLabel,
@@ -101,6 +102,7 @@
     }
     if (!hive.canTriage) {
       actionError = 'Connect this device in Settings to snooze.'
+      feedback.play('failed')
       spring()
       return
     }
@@ -139,12 +141,12 @@
     await finishSnooze(ok, current.rootId)
   }
 
-  let pointer: { x: number; y: number; axis: 'x' | 'y' | null } | null = null
+  let pointer: { x: number; y: number; axis: 'x' | 'y' | null; crossed: boolean } | null = null
   let swiped = false
 
   function onDown(e: PointerEvent) {
     if (!card || showSnooze || busy || flying || e.button !== 0) return
-    pointer = { x: e.clientX, y: e.clientY, axis: null }
+    pointer = { x: e.clientX, y: e.clientY, axis: null, crossed: false }
     swiped = false
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -153,7 +155,12 @@
     const dx = e.clientX - pointer.x
     const dy = e.clientY - pointer.y
     if (!pointer.axis && Math.hypot(dx, dy) > 8) pointer.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-    if (pointer.axis === 'x') drag = dx
+    if (pointer.axis === 'x') {
+      drag = dx
+      const over = Math.abs(dx) >= 64
+      if (over && !pointer.crossed) feedback.play('swipeThreshold')
+      pointer.crossed = over
+    }
   }
   function onUp(e: PointerEvent) {
     if (!pointer) return

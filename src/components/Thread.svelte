@@ -13,6 +13,7 @@
     visibleBottoms,
   } from '../lib/reading'
   import { hive } from '../lib/store.svelte'
+  import { feedback } from '../lib/feedback.svelte'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
@@ -314,9 +315,16 @@
     acceptError = null
     try {
       const reply = await api.triageAction({ action: 'accept', items: [{ rootId: thread.rootId, proposalId: thread.proposal.id }] })
-      if (!((reply?.refused as string[] | undefined) ?? []).includes(thread.rootId)) hive.offerUndo('Settled', thread.rootId)
+      const wasRefused = ((reply?.refused as string[] | undefined) ?? []).includes(thread.rootId)
+      if (!wasRefused) {
+        feedback.play('settled')
+        hive.offerUndo('Settled', thread.rootId)
+      } else {
+        feedback.play('failed')
+      }
     } catch (e) {
       acceptError = errorMessage(e)
+      feedback.play('failed')
     }
     await hive.refresh()
     busy = false
@@ -342,12 +350,21 @@
     if (!action) return
     const recipient = last.pubkey
     if (!recipient) throw new Error('Cannot identify the agent to notify.')
+    feedback.play('choiceTap')
     const proposal = decision === 'approved' ? (card.approval?.routine ?? null) : null
-    if (proposal) {
-      // The routine first, then the reply with its receipt, in one Rust call on one connection.
-      await createProposedRoutine(proposal, card.agent, action, last.id, recipient, thread.channelId, thread.rootId)
-    } else {
-      await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
+    try {
+      if (proposal) {
+        // The routine first, then the reply with its receipt, in one Rust call on one connection.
+        await createProposedRoutine(proposal, card.agent, action, last.id, recipient, thread.channelId, thread.rootId)
+        feedback.noteLocalSend(thread.rootId)
+      } else {
+        const outcome = await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
+        feedback.noteLocalSend(thread.rootId, outcome.eventId)
+      }
+      feedback.play('sent')
+    } catch (e) {
+      feedback.play('failed')
+      throw e
     }
     await hive.refresh()
   }
@@ -372,6 +389,7 @@
   }
 
   function pickChoice(event: ThreadEvent, questions: ChoiceQuestion[], index: number, option: string) {
+    feedback.play('choiceTap')
     if (answersOnTap(questions)) return sendChoices(event, questions, [[option]])
     const picks = questions.map((_, i) => quickPicks[event.id]?.[i] ?? [])
     picks[index] = togglePick(questions[index], picks[index], option)
@@ -388,10 +406,12 @@
     }, 2000)
   }
 
-  function undoQuickReply() {
+  function undoQuickReply(userInitiated = false) {
+    const hadPending = quickPending !== null
     clearTimeout(quickTimer)
     quickTimer = undefined
     quickPending = null
+    if (userInitiated && hadPending) feedback.play('undo')
   }
 
   async function sendQuickReply(selection: QuickSelection) {
@@ -407,12 +427,15 @@
         throw new Error('This question could not be verified.')
       }
       if (!quickReplyAnswered(current)) {
-        await api.sendMessage(channelId, selection.rootId, selection.text, [event.pubkey], event.id)
+        const outcome = await api.sendMessage(channelId, selection.rootId, selection.text, [event.pubkey], event.id)
+        feedback.noteLocalSend(selection.rootId, outcome.eventId)
+        feedback.play('sent')
       }
       quickDelivered[event.id] = true
       await hive.refresh()
     } catch (error) {
       quickFailures[event.id] = { selection, message: errorMessage(error) }
+      feedback.play('failed')
     } finally {
       quickSending = false
     }
@@ -473,7 +496,7 @@
   {#if quickPending}
     <div class="row" role="status" data-testid="quick-reply-pending">
       <span>Sending {quickPending.summary} to {quickPending.event.label}…</span>
-      <button class="btn" onclick={undoQuickReply}>Undo</button>
+      <button class="btn" onclick={() => undoQuickReply(true)}>Undo</button>
     </div>
   {/if}
 
@@ -526,7 +549,7 @@
                 {#if !answersOnTap(questions)}
                   <button class="btn primary" data-testid="quick-reply-send-{event.id}" aria-label={`Send answers to ${event.label}`}
                     disabled={!!quickPending || quickSending || !choicesComplete(questions, picks)}
-                    onclick={() => sendChoices(event, questions, picks)}>Send</button>
+                    onclick={() => { feedback.play('choiceTap'); sendChoices(event, questions, picks) }}>Send</button>
                 {/if}
               </div>
             {/if}
