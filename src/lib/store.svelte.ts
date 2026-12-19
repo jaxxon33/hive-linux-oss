@@ -10,6 +10,7 @@ import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannel
 import { gx10Known, usageEnabled } from './usage'
 import { quotaFor, tileRing } from './agent-ring'
 import { whileVisible } from './visibility'
+import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
 
@@ -155,6 +156,10 @@ class Hive {
     return this.path.length ? this.path[this.path.length - 1] : { name: 'home' }
   }
 
+  get screenRoot() {
+    return this.route.name === 'thread' ? this.route.rootId : null
+  }
+
   get channels() {
     return sortChannels(this.payload?.channels ?? [])
   }
@@ -240,6 +245,7 @@ class Hive {
   }
   openSearchHit(hit: { rootId: string; eventId: string }) {
     this.modal = null
+    trace.record('search', hit.rootId)
     this.focusRequest = { rootId: hit.rootId, eventId: hit.eventId }
     if (!(this.route.name === 'thread' && this.route.rootId === hit.rootId)) {
       this.openThread({ rootId: hit.rootId })
@@ -261,7 +267,10 @@ class Hive {
     if (this.server) await this.restoreInbox()
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) feedback.disarmIncoming()
-      else this.caughtUp()
+      else {
+        trace.record('resume', this.screenRoot)
+        this.caughtUp()
+      }
     })
     if (this.server) this.start()
   }
@@ -331,6 +340,7 @@ class Hive {
     this.connectionError = null
     this.connectionNotice = null
     this.stop()
+    trace.clear()
     this.connectionEpoch++
     this.path = []
     this.modal = null
@@ -411,6 +421,7 @@ class Hive {
       const device = await api.deviceStatus().catch(() => null)
       const payload = await api.triage()
       if (epoch !== this.connectionEpoch || this.switching) return
+      if (this.device?.paired && device?.paired === false) trace.clear()
       this.device = device
       this.payload = payload
       this.inboxSavedAt = null
@@ -422,8 +433,10 @@ class Hive {
       if (epoch !== this.connectionEpoch || this.switching) return
       this.error = errorMessage(e)
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
-      if (e instanceof ApiError && e.kind === 'auth_rejected') this.forgetSavedInbox()
-      else void this.keepInbox(epoch, null)
+      if (e instanceof ApiError && e.kind === 'auth_rejected') {
+        trace.clear()
+        this.forgetSavedInbox()
+      } else void this.keepInbox(epoch, null)
     }
     await this.refreshDesktop()
   }
