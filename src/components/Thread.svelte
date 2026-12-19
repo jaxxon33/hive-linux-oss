@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trace } from '../lib/thread-trace'
   import { onMount, tick, untrack } from 'svelte'
   import { api as serverApi, errorMessage } from '../lib/api'
   import {
@@ -330,6 +331,14 @@
     busy = false
   }
 
+  onMount(() => { trace.record('visible', rootId) })
+
+  function checkThread(target: string) {
+    if (!trace.allows(target, hive.screenRoot, 'submit')) {
+      throw new Error('The thread changed. Reopen the original thread.')
+    }
+  }
+
   function reply(recipient?: string) {
     if (!thread) return
     hive.modal = {
@@ -353,6 +362,7 @@
     feedback.play('choiceTap')
     const proposal = decision === 'approved' ? (card.approval?.routine ?? null) : null
     try {
+      checkThread(thread.rootId)
       if (proposal) {
         // The routine first, then the reply with its receipt, in one Rust call on one connection.
         await createProposedRoutine(proposal, card.agent, action, last.id, recipient, thread.channelId, thread.rootId)
@@ -361,6 +371,7 @@
         const outcome = await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
         feedback.noteLocalSend(thread.rootId, outcome.eventId)
       }
+      trace.record('sent', rootId)
       feedback.play('sent')
     } catch (e) {
       feedback.play('failed')
@@ -398,6 +409,7 @@
 
   function scheduleQuickReply(selection: QuickSelection) {
     if (quickPending || quickSending) return
+    trace.record('reply', selection.rootId, hive.screenRoot)
     quickPending = selection
     quickTimer = setTimeout(() => {
       quickPending = null
@@ -427,7 +439,9 @@
         throw new Error('This question could not be verified.')
       }
       if (!quickReplyAnswered(current)) {
+        checkThread(selection.rootId)
         const outcome = await api.sendMessage(channelId, selection.rootId, selection.text, [event.pubkey], event.id)
+        trace.record('sent', selection.rootId)
         feedback.noteLocalSend(selection.rootId, outcome.eventId)
         feedback.play('sent')
       }

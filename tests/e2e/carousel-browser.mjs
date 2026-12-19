@@ -141,6 +141,7 @@ try {
   await until('return document.querySelector("[data-testid=project-buzz-ui] [data-root]").dataset.root==="buzz-ui3"', 'an unheld home sorts')
   await tap(onto['buzz-ui1'][0] + 60, onto['buzz-ui1'][1] + 20); await wait(100)
   assert.equal(await opened(), false, 'a tap right after a move opens nothing')
+  assert.equal(await exec("return JSON.parse(localStorage.getItem('hive.thread-trace.v1')).some(r => r.step === 'ignored' && r.thread && r.movementMS <= 500)"), true)
   await wait(600)
   await tap(onto['buzz-ui1'][0] + 60, onto['buzz-ui1'][1] + 20)
   await until('return !!document.querySelector("[data-testid=thread-subject]")', 'and the next tap opens what is there')

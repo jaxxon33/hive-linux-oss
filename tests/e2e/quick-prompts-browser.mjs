@@ -86,7 +86,13 @@ try {
           case 'api_thread': return { events: [{ id: root, pubkey: agent, label: 'Fixture agent', createdAt: now(), content: 'Ready?', mentionsOwner: true }], total: 1, truncated: false };
           case 'api_reactions': return { items: [], truncated: false };
           case 'draft_get': return { text: '', recipients: [], attachments: [], pending: null };
-          case 'draft_save': return null;
+          case 'draft_save':
+            if (window.interrupt) {
+              window.saved = structuredClone(args);
+              window.__hiveOpenThread('3'.repeat(64), channel);
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            return null;
           case 'send_message': window.sentMessages.push(JSON.parse(JSON.stringify(args))); return { eventId: '2'.repeat(64) };
           default: throw Error('Unexpected IPC ' + cmd);
         }
@@ -140,6 +146,28 @@ try {
   assert.equal(second.content, "@Fixture agent what's the next step or is this thread ready to be settled?")
   assert.deepEqual(second.recipients, ['b'.repeat(64)])
 
+  const history = () => evaluate("JSON.parse(localStorage.getItem('hive.thread-trace.v1'))")
+  const sent = (await history()).filter(row => ['reply', 'send', 'submit', 'sent'].includes(row.step))
+  assert.deepEqual(sent.map(row => row.step), ['reply', 'send', 'submit', 'sent'])
+  assert.equal(new Set(sent.map(row => row.thread)).size, 1)
+
+  // Refocus the visible thread, then deliver a different notification during draft_save.
+  await evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+  await evaluate(`document.querySelector('[data-testid="recipient-${'b'.repeat(64)}"]').click()`)
+  await until(`!!document.querySelector('[data-testid="composer-quick-continue"]:enabled')`)
+  await evaluate(`window.interrupt = true; document.querySelector('[data-testid="composer-quick-continue"]').click()`)
+  await until("JSON.parse(localStorage.getItem('hive.thread-trace.v1')).some(row => row.step === 'blocked')")
+  const rows = await history()
+  const blocked = rows.find(row => row.step === 'blocked')
+  assert.equal(rows.find(row => row.step === 'resume').thread, sent[0].thread)
+  assert.equal(blocked.thread, sent[0].thread)
+  assert.notEqual(blocked.screen, blocked.thread)
+  assert.equal(blocked.screen, rows.find(row => row.step === 'notification').thread)
+  assert.equal(blocked.screen, rows.filter(row => row.step === 'visible').at(-1).thread)
+  assert.equal(await evaluate('window.sentMessages.length'), 2)
+  assert.equal(await evaluate('window.saved.rootId'), '1'.repeat(64))
+  assert.equal(await evaluate('window.saved.text'), '@Fixture agent continue.')
+  assert.doesNotMatch(JSON.stringify(rows), /Fixture agent|Review plan|continue\.|1111111111111111/)
   console.log('PASS: quick-prompts-browser')
 } finally {
   vite.kill()

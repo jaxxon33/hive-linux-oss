@@ -256,6 +256,11 @@ try {
   await until('return !!document.querySelector("[data-event=e10]") && !!document.querySelector("[data-testid=jump-to-latest]")')
   await wait(150)
 
+  const history = await evalJS("return JSON.parse(localStorage.getItem('hive.thread-trace.v1'))")
+  const search = history.filter(row => row.step === 'search').at(-1)
+  assert.ok(search?.thread)
+  assert.equal(history.filter(row => row.step === 'visible').at(-1)?.thread, search.thread)
+  assert.doesNotMatch(JSON.stringify(history), /alpha|beta/)
   // Bookmark must NOT be overwritten by anchored hit
   assert.equal(
     await evalJS(`return localStorage.getItem("hive.lastRead.${rootA}")`),

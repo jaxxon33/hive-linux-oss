@@ -117,3 +117,16 @@ a normal PR.
   the desktop shows the code).
 - No Tasks/Queue/sidebar/agent creation UI, by requirement.
 - TV-only surfaces (focus engine, remote) have no equivalent.
+
+## Thread history
+
+Settings shows the latest 100 navigation and reply steps on this device.
+Local storage contains timestamps, action names, short SHA-256 references
+to thread IDs and the time since recent carousel movement. No message text,
+titles, recipients or search strings are recorded. Nothing is uploaded.
+Clear the history in Settings. Changing server or disconnecting clears it too.
+
+A reply checks its full destination against the screen at Send and again
+after saving the draft, before invoking the native command. A notification
+can change screens during that wait. The draft stays with its original
+thread. A send already handed to the native publisher retains its target.

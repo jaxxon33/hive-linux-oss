@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trace } from './lib/thread-trace'
   import { onMount } from 'svelte'
   import Channel from './components/Channel.svelte'
   import Canvas from './components/Canvas.svelte'
@@ -68,6 +69,7 @@
   // the app has loaded, so a cold start waits for the first triage load.
   function openFromNotification(rootId: string, channelId: string | null): boolean {
     hive.modal = null
+    trace.record('notification', rootId)
     hive.openThread({ rootId, channelId: channelId ?? undefined })
     return true
   }
@@ -108,6 +110,7 @@
 
   const route = $derived(hive.route)
   const modal = $derived(hive.modal)
+  $effect(() => { trace.record('route', hive.screenRoot) })
 </script>
 
 <svelte:window {onkeydown} />

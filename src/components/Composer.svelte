@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trace } from '../lib/thread-trace'
   import { onDestroy, onMount } from 'svelte'
   import { api as serverApi, errorMessage, ApiError } from '../lib/api'
   import { hive } from '../lib/store.svelte'
@@ -94,6 +95,7 @@
   const title = $derived(rootId ? 'Reply' : 'New Thread')
 
   onMount(async () => {
+    if (rootId) trace.record('reply', rootId, hive.screenRoot)
     field?.focus()
     try {
       const draft = await api.draftGet(channelId, rootId)
@@ -170,22 +172,33 @@
     error = null
     errorKind = null
     clearTimeout(saveTimer)
+    const opened = hive.modal
+    const target = rootId
     try {
-      if (!pending) await api.draftSave(channelId, rootId, text, recipients)
-      const outcome = await api.sendMessage(channelId, rootId, text, recipients)
+      const matched = target === null || trace.allows(target, hive.screenRoot, 'send')
+      if (!pending) await api.draftSave(channelId, target, text, recipients)
+      // Navigation (including a push) can replace the thread while saving the draft.
+      if (target !== null && (!matched || !trace.allows(target, hive.screenRoot, 'submit') || hive.modal !== opened)) {
+        error = 'The thread changed. Reopen your draft in the original thread.'
+        return
+      }
+      const outcome = await api.sendMessage(channelId, target, text, recipients)
+      if (target) trace.record('sent', target)
       recordRecipients(recipients)
       feedback.noteLocalSend(rootId ?? outcome.eventId, outcome.eventId)
       feedback.play('sent')
-      hive.modal = null
+      if (hive.modal === opened) hive.modal = null
       void hive.refreshAfterSend(rootId ?? outcome.eventId, outcome.eventId)
     } catch (e) {
       error = errorMessage(e)
       feedback.play('failed')
       errorKind = e instanceof ApiError ? e.kind : null
+      if (target) trace.record('failed', target)
       // The signed event may now be stored; reflect that so Retry keeps its id.
       pending = (await api.draftGet(channelId, rootId).catch(() => null))?.pending != null
+    } finally {
+      busy = false
     }
-    busy = false
   }
 
   // Enter sends when Send is enabled; otherwise it stays a new line.
