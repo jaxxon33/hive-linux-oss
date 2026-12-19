@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte'
   import { api as serverApi, errorMessage, ApiError } from '../lib/api'
   import { hive } from '../lib/store.svelte'
+  import { feedback } from '../lib/feedback.svelte'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
@@ -86,6 +87,7 @@
   }
   async function quickSend(prompt: ComposerQuickPrompt) {
     if (!canQuickSend(prompt)) return
+    feedback.play('choiceTap')
     text = composeQuickPrompt(text, selectedMemberTitles, prompt.text)
     await send()
   }
@@ -172,10 +174,13 @@
       if (!pending) await api.draftSave(channelId, rootId, text, recipients)
       const outcome = await api.sendMessage(channelId, rootId, text, recipients)
       recordRecipients(recipients)
+      feedback.noteLocalSend(rootId ?? outcome.eventId, outcome.eventId)
+      feedback.play('sent')
       hive.modal = null
       void hive.refreshAfterSend(rootId ?? outcome.eventId, outcome.eventId)
     } catch (e) {
       error = errorMessage(e)
+      feedback.play('failed')
       errorKind = e instanceof ApiError ? e.kind : null
       // The signed event may now be stored; reflect that so Retry keeps its id.
       pending = (await api.draftGet(channelId, rootId).catch(() => null))?.pending != null

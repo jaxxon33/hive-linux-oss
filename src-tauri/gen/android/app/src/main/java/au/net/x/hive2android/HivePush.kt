@@ -167,6 +167,7 @@ object HivePush {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setAutoCancel(true)
+      .setSilent(HiveFeedback.shouldMuteForegroundPush())
       .setContentIntent(openIntent(context, data))
     data["badge"]?.toIntOrNull()?.let { builder.setNumber(it) }
     if (data["kind"] == "thread" && root != null && data["lastId"] != null && data["lastAt"] != null) {

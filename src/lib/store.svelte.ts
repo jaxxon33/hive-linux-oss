@@ -11,6 +11,7 @@ import { gx10Known, usageEnabled } from './usage'
 import { quotaFor, tileRing } from './agent-ring'
 import { whileVisible } from './visibility'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
+import { feedback } from './feedback.svelte'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -258,7 +259,10 @@ class Hive {
     // Hidden windows make no requests and skip the clock; showing the window catches up.
     this.clock = setInterval(whileVisible(document, () => (this.now = Date.now())), 5000)
     if (this.server) await this.restoreInbox()
-    document.addEventListener('visibilitychange', () => this.caughtUp())
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) feedback.disarmIncoming()
+      else this.caughtUp()
+    })
     if (this.server) this.start()
   }
 
@@ -308,6 +312,7 @@ class Hive {
   }
 
   stop() {
+    feedback.disarmIncoming()
     this.desktopRead++
     this.desktopFence++
     this.activityGeneration++
@@ -389,6 +394,7 @@ class Hive {
   }
 
   async refreshAfterSend(rootId: string, eventId: string) {
+    feedback.noteLocalSend(rootId, eventId)
     const server = this.server
     for (let attempt = 0; attempt < 6 && this.server === server; attempt++) {
       await this.refresh()
@@ -409,6 +415,8 @@ class Hive {
       this.payload = payload
       this.inboxSavedAt = null
       this.error = null
+      const viewingRootId = this.route.name === 'thread' ? this.route.rootId : null
+      feedback.observeTriage(payload.threads, viewingRootId)
       void this.keepInbox(epoch, payload)
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching) return
@@ -486,9 +494,12 @@ class Hive {
     try {
       const reply = await api.triageAction({ action: 'undo', rootIds: [offer.rootId] })
       const refused = (reply?.refused as string[] | undefined) ?? []
-      this.notice = refused.includes(offer.rootId) ? 'Too late to undo: the thread changed.' : 'Undone'
+      const wasRefused = refused.includes(offer.rootId)
+      this.notice = wasRefused ? 'Too late to undo: the thread changed.' : 'Undone'
+      feedback.play(wasRefused ? 'failed' : 'undo')
     } catch (e) {
       this.notice = errorMessage(e)
+      feedback.play('failed')
     }
     await this.refresh()
   }
@@ -499,11 +510,13 @@ class Hive {
     try {
       await work()
       this.notice = label
+      feedback.play('settled')
       if (undoRoot) this.offerUndo(label, undoRoot)
       await this.refresh()
       return true
     } catch (e) {
       this.notice = errorMessage(e)
+      feedback.play('failed')
       await this.refresh()
       return false
     }

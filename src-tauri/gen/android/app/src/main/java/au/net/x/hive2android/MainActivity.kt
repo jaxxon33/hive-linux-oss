@@ -45,6 +45,16 @@ class MainActivity : TauriActivity() {
     takeOpenRequest(intent)
   }
 
+  override fun onResume() {
+    super.onResume()
+    HiveFeedback.setForeground(true)
+  }
+
+  override fun onPause() {
+    HiveFeedback.setForeground(false)
+    super.onPause()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     takeOpenRequest(intent)
@@ -94,6 +104,7 @@ class MainActivity : TauriActivity() {
   // leaves the app as usual.
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
+    webView.addJavascriptInterface(HiveFeedback(applicationContext), "__hiveFeedback")
     val callback = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         webView.evaluateJavascript("window.__hiveBack ? window.__hiveBack() : false") { handled ->
