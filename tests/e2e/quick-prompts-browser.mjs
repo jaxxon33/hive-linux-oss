@@ -88,7 +88,7 @@ try {
           case 'draft_get': return { text: '', recipients: [], attachments: [], pending: null };
           case 'draft_save':
             if (window.interrupt) {
-              window.saved = structuredClone(args);
+              window.saved = JSON.parse(JSON.stringify(args));
               window.__hiveOpenThread('3'.repeat(64), channel);
               await new Promise(resolve => setTimeout(resolve, 20));
             }

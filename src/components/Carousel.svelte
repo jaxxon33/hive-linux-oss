@@ -128,6 +128,10 @@
   // Sorting again, a longer title or a line above can still move the cards. Note when, from where they really are.
   let places = ''
   let movedAt = -Infinity
+  // Compare the last two column/row layouts. This records order, not touch coordinates.
+  let slots: string[][] = []
+  let previousSlots = new Map<string, string>()
+  let slotsChanged = -Infinity
   $effect(() => {
     void cardOrder
     void hive.payload
@@ -140,6 +144,16 @@
       if (!section || !track) return
       const now = [section.offsetTop, ...[...track.querySelectorAll<HTMLElement>('[data-root]')].map((c) => `${projectOf(c)}:${c.dataset.root}:${c.offsetTop}`)].join()
       if (places && now !== places) movedAt = performance.now()
+      const next = channels.map(c => (threads.get(c.channelId) ?? []).map(t => t.rootId))
+      if (slots.length && JSON.stringify(next) !== JSON.stringify(slots)) {
+        previousSlots.clear()
+        slotsChanged = performance.now()
+        next.forEach((column, x) => column.forEach((root, y) => {
+          const previous = slots[x]?.[y]
+          if (previous && previous !== root) previousSlots.set(root, previous)
+        }))
+      }
+      slots = next
       places = now
     })
   })
@@ -152,7 +166,8 @@
     const root = item.closest<HTMLElement>('[data-root]')?.dataset.root
     if (ignored || root) {
       trace.record(ignored ? 'ignored' : e.detail === 0 ? 'keyboard' : 'card',
-        root, null, elapsed <= 5000 ? Math.round(elapsed) : undefined)
+        root, null, elapsed <= 5000 ? Math.round(elapsed) : undefined,
+        root && performance.now() - slotsChanged <= 5000 ? previousSlots.get(root) : undefined)
     }
     if (!ignored) return
     e.preventDefault()

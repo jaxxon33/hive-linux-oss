@@ -3,7 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils'
 
 type Step = 'card' | 'ignored' | 'keyboard' | 'search' | 'notification' | 'resume' | 'route' | 'visible'
   | 'reply' | 'send' | 'submit' | 'blocked' | 'sent' | 'failed'
-type Entry = { time: string; step: Step; thread?: string; screen?: string; movementMS?: number }
+type Entry = { time: string; step: Step; thread?: string; screen?: string; movementMS?: number; previousSlot?: string }
 
 const key = 'hive.thread-trace.v1'
 const reference = (id?: string | null) => id ? bytesToHex(sha256(new TextEncoder().encode(id)).slice(0, 6)) : undefined
@@ -19,10 +19,10 @@ export class ThreadTrace {
     } catch { return [] }
   }
 
-  record(step: Step, root?: string | null, screen?: string | null, movementMS?: number) {
+  record(step: Step, root?: string | null, screen?: string | null, movementMS?: number, previousSlot?: string) {
     try {
       const rows = this.read()
-      rows.push({ time: new Date().toISOString(), step, thread: reference(root), screen: reference(screen), movementMS })
+      rows.push({ time: new Date().toISOString(), step, thread: reference(root), screen: reference(screen), movementMS, previousSlot: reference(previousSlot) })
       this.storage().setItem(key, JSON.stringify(rows.slice(-100)))
     } catch { /* Storage can be unavailable or full. */ }
   }
@@ -35,6 +35,7 @@ export class ThreadTrace {
     return this.read().reverse().map(row => [
       row.time, row.step, row.thread, row.screen && 'screen ' + row.screen,
       row.movementMS != null && 'moved ' + row.movementMS + 'ms ago',
+      row.previousSlot && 'previous slot ' + row.previousSlot,
     ].filter(Boolean).join(' ')).join('\n')
   }
 

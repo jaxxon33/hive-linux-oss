@@ -122,7 +122,8 @@ a normal PR.
 
 Settings shows the latest 100 navigation and reply steps on this device.
 Local storage contains timestamps, action names, short SHA-256 references
-to thread IDs and the time since recent carousel movement. No message text,
+to thread IDs, the time since recent carousel movement and the former
+occupant of the same column and row when known. No message text,
 titles, recipients or search strings are recorded. Nothing is uploaded.
 Clear the history in Settings. Changing server or disconnecting clears it too.
 
