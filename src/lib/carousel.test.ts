@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardStatus, columnsThatFit, firstShowing, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
+import { cardStatus, columnsThatFit, firstShowing, HeldOrder, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
 import type { TriageChannel, TriageThread } from './types'
 
 describe('project carousel', () => {
@@ -42,6 +42,25 @@ describe('project carousel', () => {
     expect(leadAfter(['a'], [], 'a', false)).toBeNull()
     expect(leadAfter([], ['x', 'y'], null, false)).toBe('x')
     expect(leadAfter(['a'], ['x'], 'a', false)).toBe('x')
+  })
+
+  it('moves nothing while home is in front', () => {
+    const order = new HeldOrder()
+    const place = (live: string[], holding = true, keeps?: (id: string) => boolean) => order.place(live, 'projects', holding, keeps)
+    expect(place(['a', 'b', 'c'], false)).toEqual(['a', 'b', 'c'])
+    expect(place(['b', 'a', 'c'], false)).toEqual(['b', 'a', 'c'])
+    expect(place(['b', 'a', 'c'])).toEqual(['b', 'a', 'c'])
+    expect(place(['c', 'b', 'a'])).toEqual(['b', 'a', 'c'])
+    // Newcomers join at the end, in the order they came.
+    expect(place(['d', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd'])
+    expect(place(['e', 'd', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd', 'e'])
+    // A closed project keeps its place; a settled thread leaves.
+    expect(place(['e', 'd', 'c', 'b'], true, (id) => id === 'a')).toEqual(['b', 'a', 'c', 'd', 'e'])
+    expect(place(['e', 'd', 'c', 'b'])).toEqual(['b', 'c', 'd', 'e'])
+    expect(order.place(['x'], 'threads-a', true)).toEqual(['x'])
+    // Away and back: newest first again.
+    expect(place(['e', 'd', 'c', 'b'], false)).toEqual(['e', 'd', 'c', 'b'])
+    expect(place(['c', 'e', 'd', 'b'])).toEqual(['c', 'e', 'd', 'b'])
   })
 
   it('keeps the selected project on screen, moving no further than needed', () => {

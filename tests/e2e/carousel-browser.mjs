@@ -92,6 +92,33 @@ try {
   assert.equal(await exec('return getComputedStyle(document.querySelector("[data-testid=thread-buzz-ui1]")).boxShadow'), 'none')
   await shot('desktop')
 
+  // Home in front holds still: a reply in a far project, a reply to a lower thread, a new thread and a
+  // project that closes all leave the card under the pointer where it is. Coming back sorts again.
+  const under = () => exec('const r=window.spot;return document.elementFromPoint(r.x,r.y)?.closest("[data-root]")?.dataset.root??null')
+  await wait(2300)
+  await exec('const r=document.querySelector("[data-testid=thread-general1]").getBoundingClientRect();window.spot={x:r.left+r.width/2,y:r.top+r.height/2}')
+  assert.equal(await under(), 'general1')
+  await exec('window.savedThreads=window.threads;window.savedChannels=structuredClone(window.channels)')
+  const at = () => exec('return new Date().toISOString()')
+  await exec('const t=arguments[0];window.channels.find(c=>c.channelId==="date").lastAt=t;window.threads=window.threads.filter(x=>x.channelId!=="queue").map(x=>x.rootId==="general2"?{...x,lastAt:t}:x).concat({...window.threads.find(x=>x.rootId==="general1"),rootId:"general9",lastId:"general9",title:"Just arrived",lastAt:t});window.version=(window.version??0)+1', [await at()])
+  await until('return !!document.querySelector("[data-testid=thread-general9]")', 'the new thread arrives')
+  await wait(500)
+  assert.equal(await under(), 'general1', 'the same thread is still under the pointer')
+  assert.deepEqual(await exec('return [...document.querySelectorAll("[data-testid=project-general] [data-root]")].map(c=>c.dataset.root)'), ['general1', 'general2', 'general9'], 'a new thread joins at the end')
+  assert.deepEqual(await exec('return [...document.querySelectorAll(".project")].map(p=>p.dataset.testid.slice(8))'), ['buzz-ui', 'queue', 'general', 'shed', 'bee', 'date'], 'projects keep their places, even a closed one')
+  assert.match(await exec('return document.querySelector("[data-testid=project-queue] .threads").textContent'), /Nothing open now/)
+  await shot('held')
+  await click('[data-testid=thread-general1]')
+  await until('return !!document.querySelector("[data-testid=thread-subject]")')
+  await press('escape')
+  await until('return !!document.querySelector(".lane")')
+  assert.deepEqual(await exec('return [...document.querySelectorAll(".project")].map(p=>p.dataset.testid.slice(8))'), ['date', 'buzz-ui', 'general', 'shed', 'bee'], 'back on home, newest first and the closed one gone')
+  // Everything below checks a window that is not in use, which still sorts itself as activity arrives.
+  await exec('setInterval(()=>window.dispatchEvent(new Event("blur")),50);window.threads=window.savedThreads;window.channels=window.savedChannels;window.version++')
+  await until('return [...document.querySelectorAll(".project")].map(p=>p.dataset.testid.slice(8)).join()==="buzz-ui,queue,general,shed,bee,date"', 'an unused window sorts live')
+  await click('[data-testid=tab-buzz-ui]')
+  await showing(['buzz-ui', 'queue', 'general', 'shed'].slice(0, perPage))
+
   // Arrows page to the end and stop there.
   await click('[aria-label="Next projects"]')
   await showing(['buzz-ui', 'queue', 'general', 'shed', 'bee', 'date'].slice(6 - perPage), 'next page ends on the last project')

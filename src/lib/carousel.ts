@@ -34,6 +34,28 @@ export function leadAfter(before: string[], after: string[], lead: string | null
   return before.slice(at + 1).find((id) => still.has(id)) ?? before.slice(0, Math.max(0, at)).reverse().find((id) => still.has(id)) ?? after[0]
 }
 
+/**
+ * Keeps every project and thread on home where it is while home is in front, so a reply that
+ * arrives just before a tap cannot put another project or thread under the finger (2026-12-19).
+ * Newcomers join at the end. Leaving home sorts everything again.
+ */
+export class HeldOrder {
+  private places = new Map<string, string[]>()
+
+  /** `live` in the order to show it. `keeps`: ids that hold their place even when no longer in `live`. */
+  place(live: string[], list: string, holding: boolean, keeps: (id: string) => boolean = () => false): string[] {
+    if (!holding) {
+      this.places.delete(list)
+      return live
+    }
+    const held = this.places.get(list)
+    const staying = held?.filter((id) => live.includes(id) || keeps(id)) ?? []
+    const shown = [...staying, ...live.filter((id) => !staying.includes(id))]
+    this.places.set(list, shown)
+    return shown
+  }
+}
+
 /** The first project to show so that the selected one is on screen, moving no further than needed. */
 export function firstShowing(selected: number, first: number, visible: number): number {
   if (selected < 0) return first
