@@ -75,6 +75,6 @@ describe('project carousel', () => {
     expect(label({ status: 'needs_you', reportKind: 'done', followUp: '2026-12-17T00:00:00Z' })).toBe('Done')
     expect(label({ status: 'needs_you' })).toBe('Needs you')
     expect(label({ status: 'in_flight' })).toBe('Waiting')
-    expect(label({ status: 'in_flight', waiting: { since: '', due: '', overdue: true, source: '' } })).toBe('Waiting too long')
+    expect(label({ status: 'in_flight', waiting: { since: '', due: '', overdue: true, source: 'heuristic' } })).toBe('Waiting too long')
   })
 })
