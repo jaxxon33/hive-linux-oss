@@ -37,24 +37,28 @@ export function leadAfter(before: string[], after: string[], lead: string | null
 /**
  * Keeps every project and thread on home where it is while home is in front, so a reply that
  * arrives just before a tap cannot put another project or thread under the finger (2026-12-19).
- * Newcomers join at the end. Leaving home sorts everything again.
+ * Newcomers join at the end and closed ones stay, as last seen. Leaving home sorts everything again.
  */
 export class HeldOrder {
-  private places = new Map<string, string[]>()
+  private lists = new Map<string, unknown[]>()
 
-  /** `live` in the order to show it. `keeps`: ids that hold their place even when no longer in `live`. */
-  place(live: string[], list: string, holding: boolean, keeps: (id: string) => boolean = () => false): string[] {
+  /** `live` in the order to show it. */
+  place<T>(live: T[], id: (item: T) => string, list: string, holding: boolean): T[] {
     if (!holding) {
-      this.places.delete(list)
+      this.lists.delete(list)
       return live
     }
-    const held = this.places.get(list)
-    const staying = held?.filter((id) => live.includes(id) || keeps(id)) ?? []
-    const shown = [...staying, ...live.filter((id) => !staying.includes(id))]
-    this.places.set(list, shown)
+    const now = new Map(live.map((item) => [id(item), item]))
+    const held = ((this.lists.get(list) ?? []) as T[]).map((item) => now.get(id(item)) ?? item)
+    const placed = new Set(held.map(id))
+    const shown = [...held, ...live.filter((item) => !placed.has(id(item)))]
+    this.lists.set(list, shown)
     return shown
   }
 }
+
+/** A tap this soon after the cards moved was aimed at what was there before. */
+export const MOVED_MS = 500
 
 /** The first project to show so that the selected one is on screen, moving no further than needed. */
 export function firstShowing(selected: number, first: number, visible: number): number {

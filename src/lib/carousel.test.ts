@@ -46,7 +46,7 @@ describe('project carousel', () => {
 
   it('moves nothing while home is in front', () => {
     const order = new HeldOrder()
-    const place = (live: string[], holding = true, keeps?: (id: string) => boolean) => order.place(live, 'projects', holding, keeps)
+    const place = (live: string[], holding = true) => order.place(live, (id) => id, 'projects', holding)
     expect(place(['a', 'b', 'c'], false)).toEqual(['a', 'b', 'c'])
     expect(place(['b', 'a', 'c'], false)).toEqual(['b', 'a', 'c'])
     expect(place(['b', 'a', 'c'])).toEqual(['b', 'a', 'c'])
@@ -54,10 +54,12 @@ describe('project carousel', () => {
     // Newcomers join at the end, in the order they came.
     expect(place(['d', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd'])
     expect(place(['e', 'd', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd', 'e'])
-    // A closed project keeps its place; a settled thread leaves.
-    expect(place(['e', 'd', 'c', 'b'], true, (id) => id === 'a')).toEqual(['b', 'a', 'c', 'd', 'e'])
-    expect(place(['e', 'd', 'c', 'b'])).toEqual(['b', 'c', 'd', 'e'])
-    expect(order.place(['x'], 'threads-a', true)).toEqual(['x'])
+    // A closed one keeps its place, as last seen; the others stay up to date.
+    expect(place(['e', 'd', 'c', 'b'])).toEqual(['b', 'a', 'c', 'd', 'e'])
+    const card = (id: string, text: string) => ({ id, text })
+    const cards = (live: { id: string; text: string }[]) => order.place(live, (c) => c.id, 'threads-a', true)
+    cards([card('x', 'one'), card('y', 'one')])
+    expect(cards([card('y', 'two')])).toEqual([card('x', 'one'), card('y', 'two')])
     // Away and back: newest first again.
     expect(place(['e', 'd', 'c', 'b'], false)).toEqual(['e', 'd', 'c', 'b'])
     expect(place(['c', 'e', 'd', 'b'])).toEqual(['c', 'e', 'd', 'b'])

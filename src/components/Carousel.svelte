@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte'
-  import { columnsThatFit, firstShowing, HeldOrder, leadAfter, nextWithThreads, pageTarget, rangeLabel } from '../lib/carousel'
+  import { columnsThatFit, firstShowing, HeldOrder, leadAfter, MOVED_MS, nextWithThreads, pageTarget, rangeLabel } from '../lib/carousel'
   import { agentHolds, holderLine } from '../lib/desktop'
   import { hive } from '../lib/store.svelte'
   import { channelTitle } from '../lib/triage'
@@ -24,15 +24,10 @@
     const timer = setTimeout(() => (steady = true), 2000)
     return () => clearTimeout(timer)
   })
-  const channels = $derived.by(() => {
-    const all = new Map(hive.channels.map((c) => [c.channelId, c]))
-    // A project whose last thread closes keeps its place too, or the ones after it would slide over.
-    return order.place(live.map((c) => c.channelId), 'projects', steady, (id) => all.has(id)).flatMap((id) => all.get(id) ?? [])
-  })
-  const threads = $derived(new Map(channels.map((c): [string, TriageThread[]] => {
-    const open = new Map(hive.threadsIn(c.channelId).map((t) => [t.rootId, t]))
-    return [c.channelId, order.place([...open.keys()], `threads-${c.channelId}`, steady).flatMap((id) => open.get(id) ?? [])]
-  })))
+  const channels = $derived(order.place(live, (c) => c.channelId, 'projects', steady))
+  const openRoots = $derived(new Set(channels.flatMap((c) => hive.threadsIn(c.channelId).map((t) => t.rootId))))
+  const threads = $derived(new Map(channels.map((c): [string, TriageThread[]] =>
+    [c.channelId, order.place(hive.threadsIn(c.channelId), (t) => t.rootId, `threads-${c.channelId}`, steady)])))
 
   const GAP = 12
   const MIN_COLUMN = 300
@@ -128,6 +123,31 @@
       reveal(item)
     })
   })
+
+  // Sorting again, a longer title or a line above can still move the cards. Note when, from where they really are.
+  let places = ''
+  let movedAt = -Infinity
+  $effect(() => {
+    void cardOrder
+    void hive.payload
+    void hive.error
+    void hive.gx10
+    void hive.usage
+    void laneHeight
+    void width
+    void tick().then(() => {
+      if (!section || !track) return
+      const now = [section.offsetTop, ...[...track.querySelectorAll<HTMLElement>('[data-root]')].map((c) => `${projectOf(c)}:${c.dataset.root}:${c.offsetTop}`)].join()
+      if (places && now !== places) movedAt = performance.now()
+      places = now
+    })
+  })
+  /** The keys stay with their card, so only a pointer can land on the wrong one. */
+  function guardMoved(e: MouseEvent) {
+    if (e.detail === 0 || performance.now() - movedAt > MOVED_MS || !(e.target as Element).closest('.project')) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
 
   // Keep the tabs of the projects on screen in view, centred on the middle one.
   $effect(() => {
@@ -271,7 +291,7 @@
   {#if hive.working({ channelId: c.channelId })}<WorkingBars />{/if}
 {/snippet}
 
-<section class="carousel" aria-label="Projects" bind:this={section} bind:clientWidth={width} onkeydowncapture={guardHidden}>
+<section class="carousel" aria-label="Projects" bind:this={section} bind:clientWidth={width} onkeydowncapture={guardHidden} onclickcapture={guardMoved}>
   <div class="strip">
     <!-- The project names sit on this line as tabs, as on a phone (2026-12-18), so these two are icons. -->
     <button class="btn all" aria-label="All projects" title="All projects" data-testid="all-projects" onclick={() => hive.go({ name: 'projects' })}>{@render grid()}</button>
@@ -304,7 +324,8 @@
   {#if width}
   <div class="lane" role="group" aria-label="Open projects" class:single bind:this={track} bind:clientHeight={laneHeight} {onscroll} onscrollend={settle} onpointerdown={settle} onwheel={settle} style="--columns:{columns};--gap:{GAP}px">
     {#each channels as c (c.channelId)}
-      {@const open = threads.get(c.channelId) ?? []}
+      {@const shown = threads.get(c.channelId) ?? []}
+      {@const open = shown.filter((t) => openRoots.has(t.rootId))}
       <section class="project" aria-label={channelTitle(c)} data-testid="project-{c.channelId}" data-working={hive.working({ channelId: c.channelId }) ? 'true' : undefined}>
         <button class="head" aria-label="{described(c)}. Project tools" onclick={() => openProject(c.channelId)}>
           <!-- The name and counts are on the project's tab. -->
@@ -312,8 +333,8 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         </button>
         <div class="threads" use:remember={c.channelId}>
-          {#each open as t (t.rootId)}<ThreadCard thread={t} />{/each}
-          {#if open.length === 0}<div class="muted small">{hive.working({ channelId: c.channelId }) ? 'An agent is working. Nothing open yet.' : 'Nothing open now.'}</div>{/if}
+          {#each shown as t (t.rootId)}<ThreadCard thread={t} closed={!openRoots.has(t.rootId)} />{/each}
+          {#if shown.length === 0}<div class="muted small">{hive.working({ channelId: c.channelId }) ? 'An agent is working. Nothing open yet.' : 'Nothing open now.'}</div>{/if}
         </div>
       </section>
     {/each}
