@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -37,7 +39,9 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object HivePush {
   private const val TAG = "HivePush"
-  const val CHANNEL_ID = "threads"
+  private const val LEGACY_CHANNEL_ID = "threads"
+  const val CHANNEL_ID = "threads_v2"
+  const val CHANNEL_DONE_ID = "done_v2"
   const val ACTION_SETTLE = "au.net.x.hive2android.SETTLE"
   const val ACTION_SNOOZE = "au.net.x.hive2android.SNOOZE_1H"
   const val EXTRA_CHANNEL = "hive.channelId"
@@ -121,11 +125,32 @@ object HivePush {
     return post(context, "/api/triage", body, triage = true) in 200..299
   }
 
+  private fun rawSoundUri(context: Context, resId: Int): Uri =
+    Uri.parse("android.resource://${context.packageName}/$resId")
+
+  private fun isDoneSound(data: Map<String, String>): Boolean = data["sound"] == "done"
+
   fun ensureChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java)
+    // Android channel sounds are immutable once created, so retire the pre-custom-sound channel.
+    if (manager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+      manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+    }
+    val attrs = AudioAttributes.Builder()
+      .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+      .build()
     if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-      val channel = NotificationChannel(CHANNEL_ID, "Threads that need you", NotificationManager.IMPORTANCE_HIGH)
+      val channel = NotificationChannel(CHANNEL_ID, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
+        setSound(rawSoundUri(context, R.raw.hive_needs_you), attrs)
+      }
+      manager.createNotificationChannel(channel)
+    }
+    if (manager.getNotificationChannel(CHANNEL_DONE_ID) == null) {
+      val channel = NotificationChannel(CHANNEL_DONE_ID, "Done updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        setSound(rawSoundUri(context, R.raw.hive_done), attrs)
+      }
       manager.createNotificationChannel(channel)
     }
   }
@@ -160,12 +185,16 @@ object HivePush {
     if (!canNotify(context)) return
     ensureChannel(context)
     val root = data["rootId"]
-    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+    val done = isDoneSound(data)
+    val channelId = if (done) CHANNEL_DONE_ID else CHANNEL_ID
+    val soundRes = if (done) R.raw.hive_done else R.raw.hive_needs_you
+    val builder = NotificationCompat.Builder(context, channelId)
       .setSmallIcon(R.drawable.ic_stat_hive)
       .setContentTitle(data["title"] ?: "Hive")
       .setContentText(data["body"] ?: "New reply")
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setPriority(if (done) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setSound(rawSoundUri(context, soundRes))
       .setAutoCancel(true)
       .setSilent(HiveFeedback.shouldMuteForegroundPush())
       .setContentIntent(openIntent(context, data))
@@ -184,6 +213,7 @@ object HivePush {
   /** After a button failed: say so and keep a way into the thread. */
   fun showFailure(context: Context, rootId: String, what: String) {
     if (!canNotify(context)) return
+    ensureChannel(context)
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_stat_hive)
       .setContentTitle("Hive")
