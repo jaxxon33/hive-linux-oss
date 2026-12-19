@@ -143,7 +143,7 @@ describe('counts filters', () => {
   it('match the Apple definitions', () => {
     const ask = thread({ reportKind: 'question' })
     const done = thread({ reportKind: 'done' })
-    const waiting = thread({ status: 'in_flight', waiting: { since: '', due: '', overdue: true, source: '' } })
+    const waiting = thread({ status: 'in_flight', waiting: { since: '', due: '', overdue: true, source: 'heuristic' } })
     const sug = thread({ proposal: { id: 'p', verdict: 'settle', reason: 'ok', stale: false } })
     const stale = thread({ proposal: { id: 'p', verdict: 'settle', reason: 'ok', stale: true } })
     expect(filterIncludes('needsYou', ask)).toBe(true)

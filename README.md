@@ -34,6 +34,14 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cargo tauri dev                                     # needs: cargo install tauri-cli --version '^2'
 ```
 
+The inbox, thread and agent-tile types in `src/lib/api.gen.ts` are generated from
+hive-api's [`docs/openapi.json`](https://github.com/jaxxon33/hive-api-oss/blob/main/docs/openapi.json),
+pinned to one hive-api commit in `package.json`. When hive-api changes a reply,
+put the new commit in the `api-types` script and run `npm run api-types`;
+`npm run typecheck` then shows any code the change breaks. Do not edit the
+generated file. `src/lib/types.ts` picks the fields the app reads and marks the
+ones an older server may not send.
+
 System packages (Debian/Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev
 libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libsecret-1-dev
 libdbus-1-dev libssl-dev build-essential`. On Arch: `webkit2gtk-4.1 gtk3

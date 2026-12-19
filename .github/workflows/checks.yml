@@ -19,6 +19,8 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install 1.98.0 --profile minimal --component clippy,rustfmt
       - run: npm ci
+      - name: Check that the generated API types are current
+        run: npm run api-types -- --check
       - run: npm run typecheck && npm test
       - run: npm run build
       - name: Check and test Rust

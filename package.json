@@ -9,6 +9,7 @@
     "build": "vite build",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "api-types": "openapi-typescript https://raw.githubusercontent.com/jaxxon33/hive-api-oss/49704dd28a18357b88dce8f0bfbab74b24d28f9b/docs/openapi.json -o src/lib/api.gen.ts",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@tauri-apps/cli": "^2.12.3",
     "@tsconfig/svelte": "^5",
     "nostr-tools": "^2",
+    "openapi-typescript": "^7.13.0",
     "svelte": "^5",
     "svelte-check": "^4",
     "typescript": "^5",

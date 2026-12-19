@@ -1,151 +1,73 @@
-// Shapes returned by hive-api (see the hive-api route documentation).
+// Shapes returned by hive-api. The inbox, thread and agent-tile types come from
+// its published description through `npm run api-types` (see README.md); the
+// rest are written by hand.
+import type { components } from './api.gen'
 
-export type TriageStatus = 'needs_you' | 'in_flight' | 'snoozed' | 'settled'
+type Api = components['schemas']
 
-export interface TriageCounts {
-  decisions: number
-  done: number
-  unclassified: number
-  waiting: number
-  seedsDue: number
-  suggestedSettles?: number | null
+/** The server fields this app reads; `MayLack` ones can be missing on an older server. */
+type Read<T, Has extends keyof T, MayLack extends keyof T = never> = Pick<T, Has> & {
+  [K in MayLack]?: T[K] | null
 }
 
-export interface StatusCounts {
-  needs_you: number
-  in_flight: number
-  snoozed: number
-  settled: number
-}
+export type TriageStatus = Api['TriageStatus']
+export type TriageCounts = Read<
+  Api['TriageCounts'],
+  'decisions' | 'done' | 'unclassified' | 'waiting' | 'seedsDue',
+  'suggestedSettles'
+>
+export type StatusCounts = Api['StatusCounts']
+export type TriageChannel = Read<
+  Api['TriageChannel'],
+  'channelId' | 'channelName' | 'channelType' | 'status' | 'counts' | 'lastAt'
+>
+export type Waiting = Api['Waiting']
+/** `blocked`: an agent's question or review still waits on the owner, so settling is not offered. */
+export type Proposal = Read<Api['ThreadProposal'], 'id' | 'verdict' | 'reason' | 'stale', 'blocked'>
 
-export interface TriageChannel {
-  channelId: string
-  channelName: string
-  channelType: string
-  status: TriageStatus
-  counts: StatusCounts
-  lastAt: string
-}
+/** `title` is absent until the server has written one. */
+export type TriageThread = Read<
+  Api['TriageThread'],
+  | 'rootId'
+  | 'channelId'
+  | 'channelName'
+  | 'channelType'
+  | 'rootAt'
+  | 'rootSnippet'
+  | 'lastId'
+  | 'lastAt'
+  | 'lastLabel'
+  | 'lastSnippet'
+  | 'status'
+  | 'count',
+  'title' | 'reportKind' | 'followUp' | 'waiting' | 'snoozeUntil'
+> & { proposal?: Proposal | null }
 
-export interface Waiting {
-  since: string
-  due: string
-  overdue: boolean
-  source: string
-}
-
-export interface Proposal {
-  id: string
-  verdict: string
-  reason: string
-  stale: boolean
-  /** An agent's question or review still waits on the owner: settling is not offered. */
-  blocked?: boolean
-}
-
-export interface TriageThread {
-  rootId: string
-  channelId: string
-  channelName: string
-  channelType: string
-  rootAt: string
-  rootSnippet: string
-  /** Short title from the Hive server (gx10); absent until it is written. */
-  title?: string | null
-  lastId: string
-  lastAt: string
-  lastLabel: string
-  lastSnippet: string
-  status: TriageStatus
-  reportKind?: string | null
-  count: number
-  followUp?: string | null
-  waiting?: Waiting | null
-  snoozeUntil?: string | null
-  proposal?: Proposal | null
-}
-
-export interface TriagePayload {
-  revision: number
-  generatedAt: string
-  needsYou: number
+export type TriagePayload = Read<Api['TriagePayload'], 'revision' | 'generatedAt' | 'needsYou'> & {
   counts: TriageCounts
   threads: TriageThread[]
   channels: TriageChannel[]
 }
 
-import type { RoutineSchedule } from './routines'
+export type ChoiceQuestion = Api['ChoiceQuestion']
+export type ParsedChoices = Api['ParsedChoices']
+export type ProgressState = Api['ProgressState']
+export type ApprovalDecision = Api['ApprovalDecision']
+export type ParsedRoutineProposal = Api['ParsedRoutineProposal']
+export type ParsedApproval = Api['ParsedApproval']
+export type ParsedProgressCard = Api['ParsedProgressCard']
+export type ParsedThreadItem = Api['ThreadItem']
 
-export interface ChoiceQuestion {
-  prompt: string | null
-  options: string[]
-  multiple: boolean
-}
+export type ThreadEvent = Read<
+  Api['ThreadEvent'],
+  'id' | 'label' | 'createdAt' | 'content' | 'mentionsOwner',
+  'pubkey' | 'replyTo' | 'choices'
+> &
+  Partial<Pick<Api['ThreadEvent'], 'images'>>
 
-export interface ParsedChoices {
-  questions: ChoiceQuestion[]
-  answered: boolean
-}
-
-export type ProgressState = 'inProgress' | 'question' | 'review' | 'done'
-
-export type ApprovalDecision = 'approved' | 'denied'
-
-export interface ParsedRoutineProposal {
-  name: string
-  schedule: RoutineSchedule
-  /** The `agent=` key from the `Every:` line, lowercased. */
-  agentPubkey: string
-  task: string
-  routineId?: string | null
-  problem?: string | null
-  created: boolean
-}
-
-export interface ParsedApproval {
-  action: string
-  decision: ApprovalDecision | null
-  superseded: boolean
-  routine?: ParsedRoutineProposal | null
-}
-
-export interface ParsedProgressCard {
-  agent: string
-  /** Event IDs from `events`, oldest first; never empty. */
-  replyIds: string[]
-  state: ProgressState
-  approval?: ParsedApproval | null
-}
-
-export type ParsedThreadItem =
-  | { kind: 'message'; eventId: string }
-  | { kind: 'card'; card: ParsedProgressCard }
-
-export interface ThreadEvent {
-  id: string
-  /** Author identity; hive-api always sends it. */
-  pubkey?: string
-  /** The signed reply's parent, resolved by the relay. */
-  replyTo?: string | null
-  label: string
-  createdAt: string
-  content: string
-  mentionsOwner: boolean
-  /** Image URLs from imeta tags; absent when empty. */
-  images?: string[]
-  /** Parsed `Choices:` questions from hive-api, when present. */
-  choices?: ParsedChoices | null
-}
-
-export interface ThreadRead {
-  ownerPubkey?: string | null
+/** `anchored`: the server centered this page on a search hit older than the newest page. */
+export type ThreadRead = Read<Api['ThreadRead'], never, 'ownerPubkey' | 'total' | 'truncated' | 'anchored' | 'items'> & {
   events: ThreadEvent[]
-  total?: number | null
-  truncated?: boolean | null
-  /** The server centered this page on a search hit older than the newest page. */
-  anchored?: boolean | null
-  /** Events grouped into messages and progress cards by hive-api. */
-  items?: ParsedThreadItem[] | null
 }
 
 export interface SearchHit {
@@ -188,25 +110,9 @@ export interface UsagePayload {
   providers: UsageProvider[]
 }
 
-/** One agent's quota pool, from GET /api/agent-tiles. */
-export interface AgentQuota {
-  pubkey: string
-  pool: string
-  poolTitle: string
-  free: boolean
-  left: number | null
-  blocked: boolean
-  resetsAt: string | null
-  /** Length of the window `left` reads; drives the pace tick. Older servers omit it. */
-  windowSeconds?: number | null
-  small: boolean
-}
-
-export interface AgentTilesPayload {
-  agents: AgentQuota[]
-  /** The owner's messages from the last 30 days that tag each pubkey. */
-  uses: Record<string, number>
-}
+/** One agent's quota pool. `windowSeconds` drives the pace tick; older servers omit it. */
+export type AgentQuota = Read<Api['AgentQuota'], Exclude<keyof Api['AgentQuota'], 'windowSeconds'>, 'windowSeconds'>
+export type AgentTilesPayload = Read<Api['AgentTiles'], 'uses'> & { agents: AgentQuota[] }
 
 export interface Gx10Activity {
   ok: boolean
