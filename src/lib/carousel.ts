@@ -34,6 +34,32 @@ export function leadAfter(before: string[], after: string[], lead: string | null
   return before.slice(at + 1).find((id) => still.has(id)) ?? before.slice(0, Math.max(0, at)).reverse().find((id) => still.has(id)) ?? after[0]
 }
 
+/**
+ * Keeps every project and thread on home where it is while home is in front, so a reply that
+ * arrives just before a tap cannot put another project or thread under the finger (2026-12-19).
+ * Newcomers join at the end and closed ones stay, as last seen. Leaving home sorts everything again.
+ */
+export class HeldOrder {
+  private lists = new Map<string, unknown[]>()
+
+  /** `live` in the order to show it. */
+  place<T>(live: T[], id: (item: T) => string, list: string, holding: boolean): T[] {
+    if (!holding) {
+      this.lists.delete(list)
+      return live
+    }
+    const now = new Map(live.map((item) => [id(item), item]))
+    const held = ((this.lists.get(list) ?? []) as T[]).map((item) => now.get(id(item)) ?? item)
+    const placed = new Set(held.map(id))
+    const shown = [...held, ...live.filter((item) => !placed.has(id(item)))]
+    this.lists.set(list, shown)
+    return shown
+  }
+}
+
+/** A tap this soon after the cards moved was aimed at what was there before. */
+export const MOVED_MS = 500
+
 /** The first project to show so that the selected one is on screen, moving no further than needed. */
 export function firstShowing(selected: number, first: number, visible: number): number {
   if (selected < 0) return first

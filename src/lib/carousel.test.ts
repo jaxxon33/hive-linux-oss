@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardStatus, columnsThatFit, firstShowing, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
+import { cardStatus, columnsThatFit, firstShowing, HeldOrder, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
 import type { TriageChannel, TriageThread } from './types'
 
 describe('project carousel', () => {
@@ -42,6 +42,27 @@ describe('project carousel', () => {
     expect(leadAfter(['a'], [], 'a', false)).toBeNull()
     expect(leadAfter([], ['x', 'y'], null, false)).toBe('x')
     expect(leadAfter(['a'], ['x'], 'a', false)).toBe('x')
+  })
+
+  it('moves nothing while home is in front', () => {
+    const order = new HeldOrder()
+    const place = (live: string[], holding = true) => order.place(live, (id) => id, 'projects', holding)
+    expect(place(['a', 'b', 'c'], false)).toEqual(['a', 'b', 'c'])
+    expect(place(['b', 'a', 'c'], false)).toEqual(['b', 'a', 'c'])
+    expect(place(['b', 'a', 'c'])).toEqual(['b', 'a', 'c'])
+    expect(place(['c', 'b', 'a'])).toEqual(['b', 'a', 'c'])
+    // Newcomers join at the end, in the order they came.
+    expect(place(['d', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd'])
+    expect(place(['e', 'd', 'c', 'b', 'a'])).toEqual(['b', 'a', 'c', 'd', 'e'])
+    // A closed one keeps its place, as last seen; the others stay up to date.
+    expect(place(['e', 'd', 'c', 'b'])).toEqual(['b', 'a', 'c', 'd', 'e'])
+    const card = (id: string, text: string) => ({ id, text })
+    const cards = (live: { id: string; text: string }[]) => order.place(live, (c) => c.id, 'threads-a', true)
+    cards([card('x', 'one'), card('y', 'one')])
+    expect(cards([card('y', 'two')])).toEqual([card('x', 'one'), card('y', 'two')])
+    // Away and back: newest first again.
+    expect(place(['e', 'd', 'c', 'b'], false)).toEqual(['e', 'd', 'c', 'b'])
+    expect(place(['c', 'e', 'd', 'b'])).toEqual(['c', 'e', 'd', 'b'])
   })
 
   it('keeps the selected project on screen, moving no further than needed', () => {
