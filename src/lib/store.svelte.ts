@@ -414,13 +414,17 @@ class Hive {
     }
   }
 
+  // A response started before Undo may still describe the settled or snoozed state.
+  private undoRevision = 0
+
   async refresh() {
     if (!this.server || this.switching) return
     const epoch = this.connectionEpoch
+    const revision = this.undoRevision
     try {
       const device = await api.deviceStatus().catch(() => null)
       const payload = await api.triage()
-      if (epoch !== this.connectionEpoch || this.switching) return
+      if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
       if (this.device?.paired && device?.paired === false) trace.clear()
       this.device = device
       this.payload = payload
@@ -430,7 +434,7 @@ class Hive {
       feedback.observeTriage(payload.threads, viewingRootId)
       void this.keepInbox(epoch, payload)
     } catch (e) {
-      if (epoch !== this.connectionEpoch || this.switching) return
+      if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
       this.error = errorMessage(e)
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
@@ -503,6 +507,7 @@ class Hive {
   async undo() {
     const offer = this.undoOffer
     if (!offer) return
+    this.undoRevision++
     this.undoOffer = null
     try {
       const reply = await api.triageAction({ action: 'undo', rootIds: [offer.rootId] })
@@ -517,17 +522,30 @@ class Hive {
     await this.refresh()
   }
 
+  /** Navigation replaces the path array, even when returning to the same root.
+   *  Only the original screen can advance after a successful write and refresh. */
+  captureAdvance() {
+    const path = this.path
+    const epoch = this.connectionEpoch
+    const revision = this.undoRevision
+    return () => this.path === path && !this.modal && !this.switching &&
+      epoch === this.connectionEpoch && revision === this.undoRevision
+  }
+
   /** Run a triage action, then reload. Failures show as a notice. With
    *  `undoRoot`, an Undo toast follows a success. */
   async perform(label: string, work: () => Promise<unknown>, undoRoot?: string): Promise<boolean> {
+    const epoch = this.connectionEpoch
     try {
       await work()
+      if (epoch !== this.connectionEpoch || this.switching) return false
       this.notice = label
       feedback.play('settled')
       if (undoRoot) this.offerUndo(label, undoRoot)
       await this.refresh()
       return true
     } catch (e) {
+      if (epoch !== this.connectionEpoch || this.switching) return false
       this.notice = errorMessage(e)
       feedback.play('failed')
       await this.refresh()

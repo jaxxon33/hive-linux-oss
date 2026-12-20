@@ -7,6 +7,7 @@ const children=[]
 const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore'});children.push(p);return p}
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const root='1'.repeat(64), asking='2'.repeat(64), channel='11111111-1111-4111-8111-111111111111'
+const other='6'.repeat(64)
 const choice='3'.repeat(64), ordinary='4'.repeat(64), multi='5'.repeat(64), owner='c'.repeat(64), agent='a'.repeat(64)
 let sid
 const driver='http://127.0.0.1:19535'
@@ -36,7 +37,17 @@ try {
  case 'device_status':return {paired:true,scope:'triage',label:'test'};
  case 'api_changes':await new Promise(r=>setTimeout(r,500));return {cursor:'0',dataCursor:'0',working:{generatedAt:now(),entries:[]}};
  case 'api_working':return {generatedAt:now(),entries:[]};
- case 'api_triage':return {revision:1,generatedAt:now(),needsYou:2,counts:{decisions:2,done:0,unclassified:0,waiting:0,seedsDue:0},channels:[{channelId:'${channel}',channelName:'Hive',channelType:'stream',status:'needs_you',counts:{needs_you:2,in_flight:0,snoozed:0,settled:0},lastAt:now()}],threads:[t('${root}','Finished work to settle'),t('${asking}','Agent still asking',{proposal:{id:'p1',verdict:'settle',reason:'PR merged',stale:false,blocked:true},openAsk:{id:'${asking}',at:now(),kind:'question'}})]};
+ case 'api_triage':{
+   const snapshot = {revision:1,generatedAt:now(),needsYou:2,counts:{decisions:2,done:0,unclassified:0,waiting:0,seedsDue:0},channels:[{channelId:'${channel}',channelName:'Hive',channelType:'stream',status:'needs_you',counts:{needs_you:2,in_flight:0,snoozed:0,settled:0},lastAt:now()},
+     {channelId:'other',channelName:'Other',channelType:'stream',status:'needs_you',counts:{needs_you:1,in_flight:0,snoozed:0,settled:0},lastAt:now()}],
+     threads:[t('${root}','Finished work to settle'),t('${asking}','Agent still asking',{proposal:{id:'p1',verdict:'settle',reason:'PR merged',stale:false,blocked:true},openAsk:{id:'${asking}',at:now(),kind:'question'}}),
+       t('${other}','My new choice',{channelId:'other',channelName:'Other',status:'needs_you'})]};
+   if (window.hold && window.calls.length) {
+     window.hold=false;
+     await new Promise(resolve=>window.release=resolve);
+   }
+   return snapshot;
+ }
  case 'api_usage':return {refreshedAt:now(),cacheSeconds:300,providers:[]};
  case 'api_gx10':return {ok:false,stale:true};
  case 'api_version':return {version:'test',commit:'undo-fixture'};
@@ -56,6 +67,7 @@ try {
  case 'send_message':window.replyCalls.push(args);return {status:'sent',eventId:'test-reply'};
  case 'triage_action':{
    const b=args.body;window.calls.push(b.action+':'+(b.items?.[0]?.rootId??b.rootIds?.[0]));
+   if(b.action==='snooze')window.st[b.rootIds[0]]='snoozed';
    if(b.action==='settle')window.st[b.items[0].rootId]='settled';
    if(b.action==='undo'){window.st[b.rootIds[0]]='needs_you';return {refused:[]}}
    return {}
@@ -115,13 +127,48 @@ try {
  await until('const b=document.querySelector("[data-testid=settle]");return b && !b.disabled && document.querySelector("[data-testid=thread-subject]").textContent==="Finished work to settle"')
  await exec('document.querySelector("[data-testid=settle]").click()')
  await until('return !!document.querySelector("[data-testid=undo-triage]")')
+ await until('return document.querySelector("[data-testid=thread-subject]")?.textContent==="Agent still asking"')
  writeFileSync(`${shots}/undo-toast.png`,Buffer.from(await wd('GET',`/session/${sid}/screenshot`),'base64'))
  await exec('document.querySelector("[data-testid=undo-triage]").click()')
  await until('return !document.querySelector("[data-testid=undo-triage]")')
  await until(`return window.st['${root}']==='needs_you' && window.calls.join()===\`settle:${root},undo:${root}\``)
- // The toast goes away by itself after a settle nobody undoes.
- await exec(`window.st['${root}']='needs_you'`)
- console.log('PASS: quick reply Undo prevents sending; multiple choice sends one numbered answer; a single exact reply leaves the other ask available; Settle Undo reopens the thread')
+ // Delay the refresh, not the write. Undo is already visible at this point.
+ const title = 'document.querySelector("[data-testid=thread-subject]")?.textContent'
+ const openCard = async id => {
+   await until(`return !!document.querySelector('[data-testid="thread-${id}"]')`)
+   await exec(`document.querySelector('[data-testid="thread-${id}"]').click()`)
+   await until('return !!' + title)
+ }
+ for (const action of ['settle', 'snooze']) {
+   await wd('POST',`/session/${sid}/url`,{url:'http://127.0.0.1:19536'})
+   await openCard(root)
+   await until('const b=document.querySelector("[data-testid=settle]"); return b && !b.disabled')
+   await exec('window.hold=true; localStorage.removeItem("hive.thread-trace.v1")')
+   if (action === 'settle') {
+     await exec('document.querySelector("[data-testid=settle]").click()')
+   } else {
+     await exec('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Snooze…")).click()')
+     await until('return !!document.querySelector(".snooze-menu button")')
+     await exec('document.querySelector(".snooze-menu button").click()')
+   }
+   await until('return !!window.release && !!document.querySelector("[data-testid=undo-triage]")')
+   if (action === 'settle') {
+     await exec('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Back")).click()')
+     await openCard(other)
+   } else {
+     await exec('document.querySelector("[data-testid=undo-triage]").click()')
+     await until('return window.calls.length===2')
+     assert.deepEqual(await exec('return window.calls'), [`snooze:${root}`, `undo:${root}`])
+   }
+   const expected = action === 'settle' ? 'My new choice' : 'Finished work to settle'
+   assert.equal(await exec('return '+title), expected)
+   await exec('window.release()')
+   await until('return JSON.parse(localStorage.getItem("hive.thread-trace.v1") || "[]").some(e=>e.step==="superseded")')
+   assert.equal(await exec('return '+title), expected)
+   if (action === 'snooze') await until('const b=document.querySelector("[data-testid=settle]"); return b && !b.disabled && !document.querySelector("[data-testid=wake]")')
+   assert.equal(await exec('return window.replyCalls.length'), 0)
+ }
+ console.log('PASS: quick replies, normal Settle and Undo, newer project tap during Settle, Undo during Snooze')
 } finally {
  if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
  for(const child of children)child.kill()

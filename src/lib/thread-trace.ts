@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex } from '@noble/hashes/utils'
 
 type Step = 'card' | 'ignored' | 'keyboard' | 'search' | 'notification' | 'resume' | 'route' | 'visible'
-  | 'reply' | 'send' | 'submit' | 'blocked' | 'sent' | 'failed'
+  | 'reply' | 'send' | 'submit' | 'blocked' | 'superseded' | 'sent' | 'failed'
 type Entry = { time: string; step: Step; thread?: string; screen?: string; movementMS?: number; previousSlot?: string }
 
 const key = 'hive.thread-trace.v1'
