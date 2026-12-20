@@ -11,7 +11,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { api } from '../lib/api'
-  import { type DriveVideo, videoSrc, videoTitle } from '../lib/drive'
+  import { type DriveVideo, videoTitle } from '../lib/drive'
   import { hive } from '../lib/store.svelte'
 
   // Drive links Hive API can't play (not a video, folder not shared, older
@@ -53,7 +53,7 @@
       // Ask again: the post may have been on screen longer than its ticket lasts.
       const fresh = await api.driveVideo(rootId, url)
       if (stale()) return
-      src = videoSrc(fresh.ticket)
+      src = fresh.src
     } catch (e) {
       reason = `lookup: ${e instanceof Error ? e.message : String(e)}`
       failure = "Couldn't play this video. Try again."

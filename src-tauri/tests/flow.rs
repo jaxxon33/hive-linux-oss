@@ -334,6 +334,75 @@ async fn media(
         .into_response()
 }
 
+const DRIVE_ID: &str = "1MockPromoVideoSharedWithHive0";
+const TICKET: &str = "d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7";
+
+/// The "video" the mock streams: 100 kB of a repeating pattern.
+fn film() -> Vec<u8> {
+    (0..100_000u32).map(|i| (i % 251) as u8).collect()
+}
+
+async fn drive(
+    State(s): State<Shared>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    let mut m = s.lock().unwrap();
+    if let Err(e) = verify_nip98(
+        &m,
+        &headers,
+        "GET",
+        uri.path_and_query().unwrap().as_str(),
+        b"",
+    ) {
+        return err(401, &e);
+    }
+    m.log.push(format!("drive {}", uri.query().unwrap_or("")));
+    if !uri.query().unwrap_or("").contains(DRIVE_ID) {
+        return err(404, "not a video, or its folder is not shared with Hive");
+    }
+    json!({"name": "Promo.mp4", "mimeType": "video/mp4", "size": 100_000, "stream": format!("/api/triage/drive/stream/{TICKET}")})
+        .to_string()
+        .into_response()
+}
+
+async fn drive_stream(
+    State(s): State<Shared>,
+    Path(ticket): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let range = headers.get("range").map(|v| v.to_str().unwrap().to_owned());
+    s.lock().unwrap().log.push(format!(
+        "stream {range:?} auth={}",
+        headers.contains_key("authorization")
+    ));
+    if ticket != TICKET {
+        return err(404, "this video link has expired");
+    }
+    let film = film();
+    let Some(range) = range else {
+        return (StatusCode::OK, [("content-type", "video/mp4")], film).into_response();
+    };
+    let (from, to) = range
+        .strip_prefix("bytes=")
+        .unwrap()
+        .split_once('-')
+        .unwrap();
+    let from: usize = from.parse().unwrap();
+    let to: usize = to
+        .parse()
+        .map_or(film.len() - 1, |t: usize| t.min(film.len() - 1));
+    (
+        StatusCode::PARTIAL_CONTENT,
+        [
+            ("content-type", "video/mp4".to_owned()),
+            ("content-range", format!("bytes {from}-{to}/{}", film.len())),
+        ],
+        film[from..=to].to_vec(),
+    )
+        .into_response()
+}
+
 async fn device_poll(State(s): State<Shared>, body: Bytes) -> Response {
     let mut m = s.lock().unwrap();
     let b: Value = serde_json::from_slice(&body).unwrap();
@@ -389,6 +458,8 @@ async fn start_mock() -> (Shared, String) {
         .route("/api/routines/:id", get(routine_lookup))
         .route("/api/channels/:id/members", get(members))
         .route("/api/triage/media", get(media))
+        .route("/api/triage/drive", get(drive))
+        .route("/api/triage/drive/stream/:ticket", get(drive_stream))
         .route("/api/triage", post(triage_post))
         .route("/api/auth/device", post(device_poll))
         .route("/upload", put(upload))
@@ -1630,4 +1701,68 @@ async fn routine_from_card_made_elsewhere_during_approval_is_not_overwritten() {
 
 fn server_of(h: &Harness) -> String {
     h.core.server_url()
+}
+
+#[tokio::test]
+async fn a_drive_video_streams_through_the_loopback_relay() {
+    let h = harness().await;
+    let link = format!("https://drive.google.com/file/d/{DRIVE_ID}/view");
+    let video = h.core.drive_video(ROOT, &link).await.unwrap();
+    assert_eq!(video["name"], "Promo.mp4");
+    assert_eq!(video["ticket"], TICKET);
+    let other = "https://drive.google.com/file/d/1SomeOtherFileNotSharedWithHive/view";
+    let refused = h.core.drive_video(ROOT, other).await.unwrap_err();
+    assert!(refused.message.contains("not shared"), "{refused:?}");
+    assert!(h
+        .core
+        .drive_video(ROOT, "https://example.com/x")
+        .await
+        .is_err());
+
+    let Harness {
+        core, mock, _dir, ..
+    } = h;
+    let player = hive_linux_lib::video::start(Arc::new(core)).unwrap();
+    let src = player.src(TICKET);
+    assert!(src.starts_with("http://127.0.0.1:"), "{src}");
+    let http = reqwest::Client::new();
+
+    // A player's range comes back as-is, streamed.
+    let r = http
+        .get(&src)
+        .header("range", "bytes=10-19")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.headers()["content-range"], "bytes 10-19/100000");
+    assert_eq!(r.headers()["content-type"], "video/mp4");
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &film()[10..20]);
+    let r = http
+        .get(&src)
+        .header("range", "bytes=99990-")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.bytes().await.unwrap().as_ref(), &film()[99_990..]);
+    let r = http.get(&src).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.bytes().await.unwrap().len(), 100_000);
+
+    // Only /<secret>/<ticket> is relayed; an expired ticket is a 404.
+    let port_and_secret = src.strip_suffix(TICKET).unwrap();
+    let without_secret = format!("{}{TICKET}", &port_and_secret[..port_and_secret.len() - 33]);
+    assert_eq!(
+        http.get(&without_secret).send().await.unwrap().status(),
+        404
+    );
+    let expired = format!("{port_and_secret}{}", "0".repeat(64));
+    assert_eq!(http.get(&expired).send().await.unwrap().status(), 404);
+    assert_eq!(http.post(&src).send().await.unwrap().status(), 405);
+
+    let log = mock.lock().unwrap().log.clone();
+    let streams: Vec<_> = log.iter().filter(|l| l.starts_with("stream")).collect();
+    assert_eq!(streams.len(), 4, "{log:?}");
+    assert!(streams.iter().all(|l| l.ends_with("auth=false")), "{log:?}");
+    assert!(streams[0].contains("bytes=10-19"));
 }

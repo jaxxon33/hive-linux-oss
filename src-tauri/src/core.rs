@@ -1004,13 +1004,18 @@ impl Core {
         Ok(bytes)
     }
 
-    /// One bounded range of a ticketed Drive video. The ticket is the
-    /// credential, so no signature is sent.
-    pub async fn drive_stream(&self, ticket: &str, range: &str) -> Result<crate::video::Piece> {
+    /// Where hive-api streams a ticketed Drive video. The ticket is the
+    /// credential, so stream requests carry no signature.
+    pub fn drive_stream_url(&self, ticket: &str) -> Result<String> {
         if !crate::video::valid_ticket(ticket) {
             return Err(AppError::invalid("Invalid video ticket."));
         }
-        let url = self.url(&format!("{}{ticket}", crate::video::STREAM_PREFIX))?;
+        self.url(&format!("{}{ticket}", crate::video::STREAM_PREFIX))
+    }
+
+    /// One bounded range of a ticketed Drive video (the Android player).
+    pub async fn drive_stream(&self, ticket: &str, range: &str) -> Result<crate::video::Piece> {
+        let url = self.drive_stream_url(ticket)?;
         let mut response = self
             .http
             .get(&url)

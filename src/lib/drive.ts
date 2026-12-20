@@ -1,7 +1,5 @@
 // Google Drive video links in a post. Hive API says which of them it can play
 // (videos in folders shared with it); the rest stay plain links.
-import { convertFileSrc } from '@tauri-apps/api/core'
-
 const DRIVE_FILE =
   /https:\/\/drive\.google\.com\/(?:file\/(?:u\/\d+\/)?d\/|(?:open|uc)\?(?:[^\s<>"()]*&)?id=)([A-Za-z0-9_-]{20,100})/g
 
@@ -26,8 +24,8 @@ export interface DriveVideo {
   name: string
   mimeType: string
   size: number | null
-  /** Plays the video through the `hivevideo` scheme for a few hours. */
-  ticket: string
+  /** Local address that plays the video for a few hours (Rust relays it from hive-api). */
+  src: string
 }
 
 /** The file name without its extension. */
@@ -35,6 +33,3 @@ export function videoTitle(name: string): string {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(0, dot) : name
 }
-
-/** Where `<video>` loads a ticket from (Rust streams it; the webview stays offline). */
-export const videoSrc = (ticket: string) => convertFileSrc(ticket, 'hivevideo')

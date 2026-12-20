@@ -16,6 +16,7 @@ pub mod state;
 pub mod video;
 
 use std::sync::Arc;
+use tauri::Manager;
 
 pub fn build_core() -> Arc<core::Core> {
     let paths = state::Paths::discover();
@@ -73,6 +74,11 @@ pub fn run() {
                 });
             },
         )
+        .setup(|app| {
+            let core = app.state::<Arc<core::Core>>().inner().clone();
+            app.manage(video::start(core)?);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::setup_status,

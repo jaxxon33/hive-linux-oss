@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (p: string, s: string) => `${s}://localhost/${p}` }))
-const { driveLinks, videoSrc, videoTitle, MAX_DRIVE_VIDEOS } = await import('./drive')
+import { describe, expect, it } from 'vitest'
+import { driveLinks, videoTitle, MAX_DRIVE_VIDEOS } from './drive'
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
 const view = (id: string) => `https://drive.google.com/file/d/${id}/view`
@@ -28,14 +26,10 @@ describe('driveLinks', () => {
   })
 })
 
-describe('video helpers', () => {
+describe('videoTitle', () => {
   it('titles drop the extension only', () => {
     expect(videoTitle('BreakerBreaker promo.mp4')).toBe('BreakerBreaker promo')
     expect(videoTitle('.hidden')).toBe('.hidden')
     expect(videoTitle('no extension')).toBe('no extension')
-  })
-
-  it('plays through the hivevideo scheme', () => {
-    expect(videoSrc('ab12')).toBe('hivevideo://localhost/ab12')
   })
 })
