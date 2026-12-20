@@ -25,6 +25,8 @@
   let src = $state<string | null>(null)
   let starting = $state(false)
   let failure = $state<string | null>(null)
+  /** Why the last attempt failed, for tests and bug reports. */
+  let reason = $state<string | null>(null)
 
   $effect(() => {
     const [root, link] = [rootId, url]
@@ -46,26 +48,30 @@
   async function play() {
     starting = true
     failure = null
+    reason = null
     try {
       // Ask again: the post may have been on screen longer than its ticket lasts.
       const fresh = await api.driveVideo(rootId, url)
       if (stale()) return
       src = videoSrc(fresh.ticket)
-    } catch {
+    } catch (e) {
+      reason = `lookup: ${e instanceof Error ? e.message : String(e)}`
       failure = "Couldn't play this video. Try again."
     }
     starting = false
   }
 
   function failed(e: Event) {
-    const code = (e.currentTarget as HTMLVideoElement).error?.code
+    const error = (e.currentTarget as HTMLVideoElement).error
+    const code = error?.code
+    reason = `media error ${code ?? '?'}: ${error?.message ?? ''}`
     src = null
     failure = code === 4 ? "This device can't play this video. Open the link instead." : "Couldn't play this video. Try again."
   }
 </script>
 
 {#if video}
-  <figure class="drive-video">
+  <figure class="drive-video" data-error={failure === null ? undefined : (reason ?? failure)}>
     <div class="frame">
       {#if src}
         <!-- svelte-ignore a11y_media_has_caption -->
