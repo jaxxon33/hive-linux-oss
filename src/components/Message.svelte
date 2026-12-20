@@ -5,7 +5,9 @@
   import { isOwner } from '../lib/progress'
   import { blocks, extractImages, inlineSegments, sameName, stripImageRefs, withMentions } from '../lib/text'
   import type { ThreadEvent } from '../lib/types'
+  import DriveVideo from './DriveVideo.svelte'
   import Shot from './Shot.svelte'
+  import { driveLinks } from '../lib/drive'
 
   let {
     event,
@@ -19,6 +21,7 @@
   }: { event: ThreadEvent; rootId: string; mentionNames: string[]; ownerPubkey?: string | null; ownerName?: string | null; mediaHost: string | null; now: number; highlight?: boolean } = $props()
 
   const shots = $derived(mediaHost === null ? [] : extractImages(event.content, event.images, mediaHost))
+  const videos = $derived(driveLinks(event.content))
   // Agents get buzz-ui's identity colour (chat-display.ts agentMessageTone); the owner's posts stay neutral.
   const owner = $derived(isOwner(event, ownerPubkey))
   const hue = $derived(!owner && event.pubkey ? agentHue(event.pubkey) : null)
@@ -61,6 +64,11 @@
   {#if shots.length}
     <div class="shots">
       {#each shots as url (url)}<Shot {rootId} {url} />{/each}
+    </div>
+  {/if}
+  {#if videos.length}
+    <div class="drive-videos" class:many={videos.length > 2}>
+      {#each videos as url (url)}<DriveVideo {rootId} {url} />{/each}
     </div>
   {/if}
 </article>

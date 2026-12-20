@@ -4,7 +4,7 @@ Hive 2 for Linux desktops (first target: **Omarchy**, Arch with Hyprland), built
 with **Tauri 2**. It behaves like the Hive 2 app for
 [iPhone, iPad and Mac](https://github.com/jaxxon33/hive-apple-source): projects side by side on
 home, project → thread navigation, Settle / Snooze / Next with the "read to the end"
-rule, replies with agent tiles, New Thread, resumable New Project, screenshots,
+rule, replies with agent tiles, New Thread, resumable New Project, screenshots, Drive videos,
 quotas, GPU telemetry, and Settings (server, signing identity, device pairing).
 
 The app reads and pairs through [hive-api](https://github.com/jaxxon33/hive-api-oss).
@@ -46,6 +46,11 @@ System packages (Debian/Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev
 libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libsecret-1-dev
 libdbus-1-dev libssl-dev build-essential`. On Arch: `webkit2gtk-4.1 gtk3
 libsecret base-devel`.
+
+Google Drive videos linked in posts play in place through GStreamer. Running the
+app needs the MP4/H.264 plugins: `gstreamer1.0-plugins-good gstreamer1.0-libav`
+(Debian/Ubuntu) or `gst-plugins-good gst-libav` (Arch). hive-api only plays
+videos in Drive folders shared with its service account; other links stay links.
 
 ## Build a bundle
 
@@ -92,7 +97,7 @@ it from another Hive app), then paste the signing key once.
 
 ```sh
 cargo install tauri-driver --locked
-sudo apt install xvfb webkit2gtk-driver gnome-keyring dbus-x11   # or Arch equivalents
+sudo apt install xvfb webkit2gtk-driver gnome-keyring dbus-x11 gstreamer1.0-plugins-good gstreamer1.0-libav   # or Arch equivalents
 (cd src-tauri && cargo tauri build --no-bundle)
 tests/e2e/run.sh
 ```

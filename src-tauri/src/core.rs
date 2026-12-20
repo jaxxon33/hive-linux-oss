@@ -943,6 +943,113 @@ impl Core {
         Ok(bytes)
     }
 
+    /// Ask hive-api about a Google Drive link in thread `root` (owner NIP-98,
+    /// like `media`). hive-api answers only for videos in folders shared with
+    /// it, and only when the thread really links the file.
+    async fn drive_get(&self, path: &str, root: &str, drive_url: &str) -> Result<Vec<u8>> {
+        if !valid_hex64(root) {
+            return Err(AppError::invalid("Invalid thread id."));
+        }
+        if !drive_url.starts_with("https://drive.google.com/") {
+            return Err(AppError::invalid("Not a Google Drive link."));
+        }
+        let mut url = Url::parse(&self.url(path)?).map_err(|_| AppError::bad_address())?;
+        url.query_pairs_mut()
+            .append_pair("root", root)
+            .append_pair("url", drive_url);
+        let (_config, keys) = self.owner_keys().await?;
+        let (status, bytes) = publisher::nip98_request(
+            &self.http,
+            &keys,
+            Method::GET,
+            url.as_str(),
+            None,
+            now_secs(),
+        )
+        .await?;
+        drop(keys);
+        if !(200..300).contains(&status) {
+            return Err(AppError::http(status, error_message(&bytes)));
+        }
+        Ok(bytes)
+    }
+
+    /// A Drive video's name, type and size, and the ticket that plays it
+    /// through the `hivevideo` scheme for a few hours.
+    pub async fn drive_video(&self, root: &str, drive_url: &str) -> Result<Value> {
+        let bytes = self.drive_get("/api/triage/drive", root, drive_url).await?;
+        let reply: Value =
+            serde_json::from_slice(&bytes).map_err(|_| AppError::unexpected_response())?;
+        let ticket = reply["stream"]
+            .as_str()
+            .and_then(crate::video::ticket_from_stream)
+            .ok_or_else(AppError::unexpected_response)?;
+        let name = reply["name"].as_str().unwrap_or_default();
+        Ok(json!({
+            "name": name.chars().take(300).collect::<String>(),
+            "mimeType": reply["mimeType"].as_str().unwrap_or_default(),
+            "size": reply["size"].as_u64(),
+            "ticket": ticket,
+        }))
+    }
+
+    /// The preview picture Google made for a Drive video.
+    pub async fn drive_poster(&self, root: &str, drive_url: &str) -> Result<Vec<u8>> {
+        let bytes = self
+            .drive_get("/api/triage/drive/poster", root, drive_url)
+            .await?;
+        if bytes.len() > MAX_MEDIA_BYTES {
+            return Err(AppError::invalid("Image is too large."));
+        }
+        Ok(bytes)
+    }
+
+    /// Where hive-api streams a ticketed Drive video. The ticket is the
+    /// credential, so stream requests carry no signature.
+    pub fn drive_stream_url(&self, ticket: &str) -> Result<String> {
+        if !crate::video::valid_ticket(ticket) {
+            return Err(AppError::invalid("Invalid video ticket."));
+        }
+        self.url(&format!("{}{ticket}", crate::video::STREAM_PREFIX))
+    }
+
+    /// One bounded range of a ticketed Drive video (the Android player).
+    pub async fn drive_stream(&self, ticket: &str, range: &str) -> Result<crate::video::Piece> {
+        let url = self.drive_stream_url(ticket)?;
+        let mut response = self
+            .http
+            .get(&url)
+            .header(reqwest::header::RANGE, range)
+            .send()
+            .await
+            .map_err(AppError::network)?;
+        let status = response.status().as_u16();
+        let text = |name: reqwest::header::HeaderName| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        let content_type = text(reqwest::header::CONTENT_TYPE);
+        let content_range = text(reqwest::header::CONTENT_RANGE);
+        // A server that ignores the range must not make us hold a whole film.
+        let limit = (crate::video::CHUNK as usize) + 64 * 1024;
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(AppError::network)? {
+            if body.len() + chunk.len() > limit {
+                return Err(AppError::invalid("The video server sent too much at once."));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(crate::video::Piece {
+            status,
+            content_type,
+            content_range,
+            body,
+        })
+    }
+
     /// Saves the original image to ~/Pictures/Hive and returns the saved path.
     pub async fn media_save(&self, root: &str, media_url: &str) -> Result<String> {
         let bytes = self.media(root, media_url, false).await?;

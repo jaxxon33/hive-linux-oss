@@ -120,6 +120,29 @@ pub async fn api_media(core: Ctx<'_>, root: String, url: String, thumb: bool) ->
 }
 
 #[tauri::command]
+pub async fn drive_video(
+    core: Ctx<'_>,
+    player: State<'_, crate::video::Player>,
+    root: String,
+    url: String,
+) -> Result<Value> {
+    let _connection = core.connection_gate.read().await;
+    let mut video = core.drive_video(&root, &url).await?;
+    let src = video["ticket"].as_str().map(|ticket| player.src(ticket));
+    if let Some(fields) = video.as_object_mut() {
+        fields.remove("ticket");
+        fields.insert("src".into(), src.into());
+    }
+    Ok(video)
+}
+
+#[tauri::command]
+pub async fn drive_poster(core: Ctx<'_>, root: String, url: String) -> Result<Response> {
+    let _connection = core.connection_gate.read().await;
+    Ok(Response::new(core.drive_poster(&root, &url).await?))
+}
+
+#[tauri::command]
 pub async fn media_save(core: Ctx<'_>, root: String, url: String) -> Result<String> {
     let _connection = core.connection_gate.read().await;
     core.media_save(&root, &url).await
