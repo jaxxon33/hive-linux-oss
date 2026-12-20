@@ -17,7 +17,9 @@ makedepends=('rust' 'cargo' 'nodejs' 'npm' 'pkgconf' 'git' 'base-devel')
 # A Secret Service is required to store the signing key; the app refuses to
 # save a key without one. Omarchy normally has gnome-keyring running.
 optdepends=('gnome-keyring: Secret Service for the signing key (recommended)'
-            'keepassxc: alternative Secret Service provider')
+            'keepassxc: alternative Secret Service provider'
+            'gst-plugins-good: play Google Drive videos in posts (MP4)'
+            'gst-libav: play Google Drive videos in posts (H.264/AAC)')
 options=('!lto')
 
 _src() { echo "${HIVE_SRC:-$(cd "$startdir/../.." && pwd)}"; }

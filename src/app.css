@@ -168,6 +168,16 @@ label.field { display: grid; gap: 4px; }
 .shots img { display: block; max-width: min(100%, 360px); max-height: 240px; }
 .shot-placeholder { width: 160px; height: 90px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 8px; }
+.drive-videos { display: flex; gap: 12px; margin-top: 8px; overflow-x: auto; }
+.drive-videos:empty { display: none; }
+.drive-videos.many .drive-video { flex: 0 0 min(280px, 85%); }
+.drive-video { margin: 0; flex: 0 1 360px; min-width: 0; }
+.drive-video .frame { aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
+.drive-video video, .drive-video .cover { display: block; width: 100%; height: 100%; }
+.drive-video .cover { position: relative; padding: 0; border: 0; background: #000; cursor: pointer; }
+.drive-video .cover img { width: 100%; height: 100%; object-fit: contain; }
+.drive-video .play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 34px; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 0.7); }
+.drive-video figcaption { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* WebKitGTK squeezes overflow:hidden rows (the subject) to 0 when the column scrolls. */
 .actions { display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content; overflow: auto; }
 .subject { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

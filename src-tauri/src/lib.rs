@@ -13,6 +13,7 @@ pub mod publisher;
 pub mod routines;
 pub mod signing;
 pub mod state;
+pub mod video;
 
 use std::sync::Arc;
 
@@ -62,7 +63,16 @@ pub fn run() {
     let core = build_core();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(core)
+        .manage(core.clone())
+        .register_asynchronous_uri_scheme_protocol(
+            video::SCHEME,
+            move |_ctx, request, responder| {
+                let core = core.clone();
+                tauri::async_runtime::spawn(async move {
+                    responder.respond(video::respond(&core, request).await);
+                });
+            },
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::setup_status,
@@ -105,6 +115,8 @@ pub fn run() {
             commands::api_agents,
             commands::api_media,
             commands::media_save,
+            commands::drive_video,
+            commands::drive_poster,
             commands::triage_action,
             commands::device_status,
             commands::pairing_start,

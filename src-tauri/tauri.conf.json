@@ -15,7 +15,7 @@
       { "title": "Hive 2", "width": 1180, "height": 800, "minWidth": 420, "minHeight": 520 }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src hivevideo: http://hivevideo.localhost; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {
@@ -27,6 +27,7 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
     "linux": {
       "deb": {
+        "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav"],
         "files": {
           "/usr/share/doc/hive-2/copyright": "../LICENSE",
           "/usr/share/doc/hive-2/THIRD_PARTY_NOTICES.md": "../THIRD_PARTY_NOTICES.md",

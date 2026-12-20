@@ -5,6 +5,7 @@ import type { JobsSnapshot } from './jobs'
 import type { Routine, RoutineDraft } from './routines'
 import type { DesktopFrame, DesktopHttp } from './desktop'
 import type { WorkingActivity, ChangeSnapshot } from './working'
+import type { DriveVideo } from './drive'
 import { invoke } from '@tauri-apps/api/core'
 import type {
   Agent,
@@ -129,6 +130,10 @@ export const api = {
   /** Raw image bytes, fetched by Rust with the owner's NIP-98. */
   media: (root: string, url: string, thumb: boolean) => call<ArrayBuffer>('api_media', { root, url, thumb }),
   mediaSave: (root: string, url: string) => call<string>('media_save', { root, url }),
+  /** A Drive video linked in the thread, if hive-api can play it. */
+  driveVideo: (root: string, url: string) => call<DriveVideo>('drive_video', { root, url }),
+  /** The Drive video's preview picture bytes. */
+  drivePoster: (root: string, url: string) => call<ArrayBuffer>('drive_poster', { root, url }),
 
   triageAction: (body: Record<string, unknown>) => call<Record<string, unknown>>('triage_action', { body }),
 

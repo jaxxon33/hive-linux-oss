@@ -27,6 +27,13 @@ const now = () => Date.now()
 const hoursAgo = (h) => new Date(now() - h * 3600_000).toISOString()
 const sha256hex = (buf) => createHash('sha256').update(buf).digest('hex')
 
+// Google Drive: one video in a folder shared with "Hive", one that is not.
+const DRIVE_ID = '1MockPromoVideoSharedWithHive0'
+const DRIVE_UNSHARED = '1MockVideoNotSharedWithHive00'
+const TICKET = 'd7'.repeat(32)
+// 2-second H.264 clip (the same fixture as the Apple app's Tests/video-fixture.mp4).
+const MP4 = readFileSync(new URL('./video-fixture.mp4', import.meta.url))
+
 // 1x1 PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
@@ -85,7 +92,8 @@ function fixtures() {
     label: i === 0 ? 'Owner' : 'Alpha Bee',
     ...(i === 0 ? { pubkey: OWNER } : {}),
     createdAt: hoursAgo(12 - i),
-    content: `Message ${i + 1} @Owner\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : ''),
+    content: `Message ${i + 1} @Owner\n` + 'Lorem ipsum dolor sit amet, **consectetur** adipiscing elit. '.repeat(14) + (i === 2 ? `\n![shot](https://${MEDIA_HOST}/media/${SHA}.png)` : '')
+      + (i === 5 ? `\n- Promo — [Drive](https://drive.google.com/file/d/${DRIVE_ID}/view)\n- Private — https://drive.google.com/file/d/${DRIVE_UNSHARED}/view?usp=sharing` : ''),
     mentionsOwner: i % 3 === 0,
     ...(i === 4 ? { images: [`https://${MEDIA_HOST}/media/${SHA}.png`] } : {}),
   }))
@@ -212,6 +220,28 @@ async function handle(req, res) {
       if (!target.startsWith(`https://${MEDIA_HOST}/media/`)) return json(res, 400, { error: 'bad media url' })
       if (url.searchParams.get('thumb') === '1' && target.includes('thumbless')) return json(res, 404, { error: 'no thumbnail' })
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=86400' }); return res.end(PNG)
+    }
+    if (path === '/api/triage/drive' || path === '/api/triage/drive/poster') {
+      const r = checkNip98(req, body, { windowSecs: 60 })
+      rec({ nip98: r.ok ? 'ok' : r.why, query: Object.fromEntries(url.searchParams) })
+      if (!r.ok) return json(res, 401, { error: r.why })
+      const root = url.searchParams.get('root') ?? ''
+      const linked = (S.events[root] ?? []).some((e) => e.content.includes(DRIVE_ID))
+      if (!linked || !(url.searchParams.get('url') ?? '').includes(DRIVE_ID)) return json(res, 404, { error: 'not a video, or its folder is not shared with Hive' })
+      if (path.endsWith('/poster')) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG) }
+      return json(res, 200, { name: 'Mock promo.mp4', mimeType: 'video/mp4', size: MP4.length, stream: `/api/triage/drive/stream/${TICKET}` })
+    }
+    if (path.startsWith('/api/triage/drive/stream/')) {
+      // Like hive-api: the ticket is the credential, and single ranges are honoured.
+      S.log[S.log.length - 1].range = req.headers.range ?? null
+      if (path !== `/api/triage/drive/stream/${TICKET}`) return json(res, 404, { error: 'this video link has expired' })
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+      let [from, to] = [0, MP4.length - 1]
+      if (m && m[1] === '') from = Math.max(0, MP4.length - Number(m[2]))
+      else if (m) { from = Number(m[1]); if (m[2] !== '') to = Math.min(to, Number(m[2])) }
+      if (from > to) { res.writeHead(416, { 'content-range': `bytes */${MP4.length}` }); return res.end() }
+      res.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', ...(m ? { 'content-range': `bytes ${from}-${to}/${MP4.length}` } : {}) })
+      return res.end(MP4.subarray(from, to + 1))
     }
     return json(res, 404, { error: 'not found' })
   }
