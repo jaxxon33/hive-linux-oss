@@ -105,6 +105,15 @@ pub async fn respond(core: &Core, request: Request<Vec<u8>>) -> Response<Vec<u8>
         Ok(piece) => piece,
         Err(error) => return plain(StatusCode::BAD_GATEWAY, &error.message),
     };
+    if std::env::var_os("HIVE_VIDEO_DEBUG").is_some() {
+        eprintln!(
+            "hivevideo: asked {range:?} -> {} {} bytes {:?} {:?}",
+            piece.status,
+            piece.body.len(),
+            piece.content_range,
+            piece.content_type
+        );
+    }
     let status = StatusCode::from_u16(piece.status).unwrap_or(StatusCode::BAD_GATEWAY);
     let mut response = Response::builder()
         .status(status)

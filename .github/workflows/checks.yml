@@ -43,6 +43,9 @@ jobs:
       - name: Exercise the packaged binary against a trusted local fixture
         env:
           E2E_SHOTS: ${{ runner.temp }}/hive-smoke
+          E2E_VERBOSE: '1'
+          HIVE_VIDEO_DEBUG: '1'
+          GST_DEBUG: 'webkit*:4,qtdemux:4,*:2'
         run: |
           package="$RUNNER_TEMP/hive-package"
           dpkg-deb -x src-tauri/target/release/bundle/deb/*.deb "$package"
