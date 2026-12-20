@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trace } from '../lib/thread-trace'
   import { onDestroy } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
   import QuotaChips from './QuotaChips.svelte'
@@ -94,6 +95,7 @@
 
   async function disconnect() {
     await api.unpairLocal().catch((e) => (pairingError = errorMessage(e)))
+    trace.clear()
     hive.forgetSavedInbox()
     await hive.refresh()
   }
@@ -134,6 +136,7 @@
     signingErr = false
     try {
       hive.signing = await api.signingRemove()
+      trace.clear()
       signingMsg = 'Signing identity removed from this device.'
     } catch (e) {
       signingMsg = errorMessage(e)
@@ -202,6 +205,7 @@
       revoking = null
       await hive.refresh()
     })
+  let history = $state('')
 </script>
 
 <div class="screen">
@@ -212,6 +216,12 @@
   </div>
   <div class="scroll">
     <div class="settings">
+      <details ontoggle={(e) => { history = e.currentTarget.open ? trace.report() : '' }}>
+        <summary>Thread history</summary>
+        <p>Last 100 steps on this device, newest first. Matching codes mean the same thread. No message text.</p>
+        <button class="btn" onclick={() => { trace.clear(); history = '' }}>Clear thread history</button>
+        <pre style="white-space: pre-wrap; overflow-wrap: anywhere; user-select: text">{history || 'No history.'}</pre>
+      </details>
       <section>
         <h2>Server</h2>
         <label class="field">Hive backend address
