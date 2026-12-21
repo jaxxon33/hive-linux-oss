@@ -167,7 +167,15 @@ label.field { display: grid; gap: 4px; }
 .shots button { padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .shots img { display: block; max-width: min(100%, 360px); max-height: 240px; }
 .shot-placeholder { width: 160px; height: 90px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
-.lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 8px; }
+/* Full-size image: the sheet grows to the image, which zooms inside a fixed frame. */
+.sheet.wide { width: auto; max-width: 100%; }
+.lightbox { display: grid; gap: 8px; justify-items: center; }
+.zoom-tools { display: flex; align-items: center; gap: 8px; justify-self: stretch; }
+.zoom-tools .btn { min-width: 40px; }
+.zoom-view { position: relative; overflow: hidden; border-radius: 8px; touch-action: none; cursor: zoom-in; user-select: none; }
+.zoom-view.zoomed { cursor: grab; }
+.zoom-view.zoomed:active { cursor: grabbing; }
+.zoom-view img { display: block; max-width: none; max-height: none; transform-origin: 0 0; -webkit-user-drag: none; pointer-events: none; }
 .drive-videos { display: flex; gap: 12px; margin-top: 8px; overflow-x: auto; }
 .drive-videos:empty { display: none; }
 .drive-videos.many .drive-video { flex: 0 0 min(280px, 85%); }
