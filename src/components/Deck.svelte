@@ -113,8 +113,9 @@
     spring()
   }
 
-  async function finishSnooze(ok: boolean, rootId: string) {
+  function finishSnooze(ok: boolean, rootId: string, canAdvance: () => boolean) {
     busy = false
+    if (!canAdvance()) return
     if (ok) drop(rootId)
     else {
       actionError = hive.notice
@@ -127,8 +128,9 @@
     showSnooze = false
     busy = true
     const current = card
+    const canAdvance = hive.captureAdvance()
     const ok = await hive.snoozeThread(current, preset)
-    await finishSnooze(ok, current.rootId)
+    finishSnooze(ok, current.rootId, canAdvance)
   }
 
   async function doSnoozeUntil() {
@@ -137,8 +139,9 @@
     showSnooze = false
     busy = true
     const current = card
+    const canAdvance = hive.captureAdvance()
     const ok = await hive.snoozeThreadUntil(current, until)
-    await finishSnooze(ok, current.rootId)
+    finishSnooze(ok, current.rootId, canAdvance)
   }
 
   let pointer: { x: number; y: number; axis: 'x' | 'y' | null; crossed: boolean } | null = null

@@ -19,7 +19,7 @@
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { SNOOZE_PRESETS, canWake, channelTitle, localInputValue, snoozeTimeSuggestion, snoozeUntilIso, threadStatusLine } from '../lib/triage'
-  import type { Member, ThreadEvent, ThreadRead } from '../lib/types'
+  import type { Member, ThreadEvent, ThreadRead, TriageThread } from '../lib/types'
   import { isOwner, itemKey, latestReply, threadItemsFromRead, type ProgressCard as ProgressCardData } from '../lib/progress'
   import { approvalReply, type ApprovalDecision } from '../lib/approvals'
   import { answersOnTap, choiceReplyText, choiceSummary, choicesComplete, eventChoices, offersQuickReply, quickReplyAnswered, togglePick, type ChoiceQuestion } from '../lib/quick-replies'
@@ -262,24 +262,27 @@
   ])
 
   // ---- actions ----
-  async function doSettle() {
-    if (!thread || busy || !settle.canSettle || !hive.canTriage) return
+  async function performAndAdvance(work: (current: TriageThread) => Promise<boolean>) {
+    if (!thread || busy) return
     busy = true
-    // Keep the thread: once the refresh drops it, `thread` is undefined and Next would leave the project.
+    // Keep the original thread even if the refresh removes it from the inbox.
     const current = thread
-    const ok = await hive.settleThread(current, settleItem(current, events))
+    const canAdvance = hive.captureAdvance()
+    const ok = await work(current)
     busy = false
-    if (ok) hive.goNextFrom(current)
+    if (!ok) return
+    if (canAdvance() && hive.screenRoot === current.rootId) hive.goNextFrom(current)
+    else trace.record('superseded', current.rootId, hive.screenRoot)
+  }
+
+  async function doSettle() {
+    if (!settle.canSettle || !hive.canTriage) return
+    await performAndAdvance(current => hive.settleThread(current, settleItem(current, events)))
   }
 
   async function doSnooze(preset: string) {
     showSnooze = false
-    if (!thread || busy) return
-    busy = true
-    const current = thread
-    const ok = await hive.snoozeThread(current, preset)
-    busy = false
-    if (ok) hive.goNextFrom(current)
+    await performAndAdvance(current => hive.snoozeThread(current, preset))
   }
 
   function openTimePicker() {
@@ -289,13 +292,9 @@
 
   async function doSnoozeUntil() {
     const until = snoozeUntilIso(snoozeAt)
-    if (!until || !thread || busy) return
+    if (!until) return
     showSnooze = false
-    busy = true
-    const current = thread
-    const ok = await hive.snoozeThreadUntil(current, until)
-    busy = false
-    if (ok) hive.goNextFrom(current)
+    await performAndAdvance(current => hive.snoozeThreadUntil(current, until))
   }
 
   async function doWake() {
