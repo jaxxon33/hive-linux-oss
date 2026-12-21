@@ -30,6 +30,7 @@
 <script lang="ts">
   import { errorMessage } from '../lib/api'
   import Modal from './Modal.svelte'
+  import ZoomImage from './ZoomImage.svelte'
 
   const openedConnection = hive.connectionEpoch
   let { rootId, url }: { rootId: string; url: string } = $props()
@@ -82,11 +83,11 @@
 {/if}
 
 {#if full}
-  <Modal title="Screenshot" onclose={() => ((full = null), (saved = null))}>
+  <Modal title="Screenshot" wide onclose={() => ((full = null), (saved = null))}>
     {#snippet actions()}
       <button class="btn" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     {/snippet}
     {#if saved}<p class="muted">{saved}</p>{/if}
-    <div class="lightbox"><img src={full} alt="Screenshot" /></div>
+    <div class="lightbox"><ZoomImage src={full} alt="Screenshot" /></div>
   </Modal>
 {/if}
