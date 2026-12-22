@@ -5,6 +5,7 @@
   import { ageLabel, canResume, desktopIdentity, emptyFrame, frameAge, holderLine, nextFrame, resumeSummary, shownFrameCurrent, statusWarnings, stopSummary } from '../lib/desktop'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
+  import { web } from '../lib/platform'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
 
@@ -153,7 +154,7 @@
   </div>
   <div class="row controls">
     <button class="stop" data-testid="desktop-stop" disabled={busy} onclick={stopDesktop}>Stop</button>
-    {#if hive.desktop?.control_origin && hive.signing.saved}
+    {#if !web && hive.desktop?.control_origin && hive.signing.saved}
       <button class="btn" data-testid="desktop-secure-control" disabled={busy || controlLaunching} onclick={secureControl}>Secure control…</button>
     {/if}
     {#if canResume(hive.desktop, hive.signing.saved)}

@@ -1,18 +1,19 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
-  import { onDestroy } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
   import QuotaChips from './QuotaChips.svelte'
   import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
+  import { web } from '../lib/platform'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { APPEARANCES, theme } from '../lib/theme.svelte'
   import { feedback } from '../lib/feedback.svelte'
 
   // The Android build keeps the key with the Android Keystore, not the Secret Service.
-  const android = /Android/.test(navigator.userAgent)
+  const android = !web && /Android/.test(navigator.userAgent)
 
   // ---- server ----
   let serverInput = $state(hive.server ?? '')
@@ -61,6 +62,8 @@
       ? hive.device.scope === 'triage'
         ? `Paired as ${hive.device.label ?? 'this device'}: view + settle/snooze.`
         : `Paired as ${hive.device.label ?? 'this device'}: view only.`
+      : web
+      ? 'Not connected. Get a code here and approve it in a Hive app; this browser can then read, settle and snooze.'
       : 'Buzz access: read-only. Connect to Buzz to enable settle and snooze, or save your signing identity below.',
   )
 
@@ -100,7 +103,12 @@
     await hive.refresh()
   }
 
-  const hostLabel = () => 'Hive 2 desktop (Linux)'
+  function hostLabel(): string {
+    if (!web) return 'Hive 2 desktop (Linux)'
+    const agent = navigator.userAgent
+    const browser = [['Edg/', 'Edge'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([mark]) => agent.includes(mark))
+    return `Hive in ${browser?.[1] ?? 'a browser'}`
+  }
   onDestroy(() => clearInterval(pollTimer))
 
   const formatted = (code: string) => (code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code)
@@ -129,6 +137,24 @@
     signingBusy = false
   }
 
+  /** The web version: the owner's signing extension signs one sign-in event. */
+  async function signIn() {
+    signingBusy = true
+    signingMsg = null
+    signingErr = false
+    try {
+      hive.signing = await api.signingSave('')
+      signingMsg = 'Signed in on this browser for 30 days.'
+      await hive.refresh()
+      await hive.refreshTelemetry()
+      if (code) pairedDevices?.scrollIntoView()
+    } catch (e) {
+      signingMsg = errorMessage(e)
+      signingErr = true
+    }
+    signingBusy = false
+  }
+
   async function removeKey() {
     confirmRemoval = false
     signingBusy = true
@@ -137,7 +163,8 @@
     try {
       hive.signing = await api.signingRemove()
       trace.clear()
-      signingMsg = 'Signing identity removed from this device.'
+      signingMsg = web ? 'Signed out.' : 'Signing identity removed from this device.'
+      if (web) await hive.refresh()
     } catch (e) {
       signingMsg = errorMessage(e)
       signingErr = true
@@ -146,7 +173,12 @@
   }
 
   // ---- owner device management ----
-  let code = $state('')
+  // A TV's pairing link (`/hive/?pair=CODE`) fills the code in; it is used once.
+  const linkedCode = web ? new URLSearchParams(location.search).get('pair') ?? '' : ''
+  if (linkedCode) window.history.replaceState(window.history.state, '', location.pathname + location.hash)
+  let pairedDevices = $state<HTMLElement>()
+  onMount(() => { if (linkedCode && hive.signing.saved) pairedDevices?.scrollIntoView() })
+  let code = $state(/^[A-Za-z0-9-]{8,9}$/.test(linkedCode) ? linkedCode.toUpperCase() : '')
   let scope = $state('triage')
   let pending = $state<Pending | null>(null)
   let checkedCode = $state('')
@@ -208,6 +240,56 @@
   let history = $state('')
 </script>
 
+{#snippet webSignIn()}
+  <section>
+    <h2>Sign in</h2>
+    <div class="small muted">
+      Your key stays in your Nostr signing extension; this page only asks it for signatures. On a computer use Alby or
+      nos2x, on iPhone Safari with Nostash. Without one, connect this browser below to read, settle and snooze.
+    </div>
+    <div class:ok={hive.signing.saved} class:muted={!hive.signing.saved} data-testid="signing-status">
+      {hive.signing.saved ? `Signed in as ${hive.signing.pubkey?.slice(0, 12)}…` : 'Not signed in.'}
+    </div>
+    <div class="row">
+      {#if !hive.signing.saved}
+        <button class="btn primary" disabled={signingBusy} onclick={signIn} data-testid="sign-in">{signingBusy ? 'Waiting for your extension…' : 'Sign in'}</button>
+      {:else}
+        <button class="btn danger" disabled={signingBusy} onclick={() => (confirmRemoval = true)}>Sign out…</button>
+      {/if}
+    </div>
+    {#if confirmRemoval}
+      <div class="card" role="alertdialog" aria-label="Sign out">
+        <div>Sign out of this browser? Unsent drafts here are cleared.</div>
+        <div class="row">
+          <button class="btn danger" onclick={removeKey}>Sign out</button>
+          <button class="btn" onclick={() => (confirmRemoval = false)}>Cancel</button>
+        </div>
+      </div>
+    {/if}
+    {#if signingMsg}<div class:error={signingErr} role="status" data-testid="signing-msg">{signingMsg}</div>{/if}
+  </section>
+{/snippet}
+
+{#snippet thisDevice()}
+  <section>
+    <h2>{web ? 'Connect without an extension' : 'This device'}</h2>
+    <div class="muted">{pairedText}</div>
+    {#if hive.device?.paired}
+      <div class="row"><button class="btn" onclick={disconnect}>Disconnect from Buzz on this device</button></div>
+    {:else if !pairing}
+      <div class="row"><button class="btn" onclick={beginPairing}>Connect to Buzz</button></div>
+    {/if}
+    {#if pairing}
+      <div class="card">
+        <div class="muted">Enter this code under Paired devices on an approved device to grant access.</div>
+        <div class="pair-code">{formatted(pairing.userCode)}</div>
+        <div class="muted small">Waiting for approval…</div>
+      </div>
+    {/if}
+    {#if pairingError}<div class="error">{pairingError}</div>{/if}
+  </section>
+{/snippet}
+
 <div class="screen">
   <div class="row">
     <button class="btn" onclick={() => hive.back()} disabled={!hive.hasServer}>← Back</button>
@@ -216,6 +298,11 @@
   </div>
   <div class="scroll">
     <div class="settings">
+      <!-- On the web, sign-in comes first: nothing else works without it. -->
+      {#if web}
+        {@render webSignIn()}
+        {#if !hive.signing.saved}{@render thisDevice()}{/if}
+      {/if}
       <details ontoggle={(e) => { history = e.currentTarget.open ? trace.report() : '' }}>
         <summary>Thread history</summary>
         <p>Last 100 steps on this device, newest first. Matching codes mean the same thread. No message text.</p>
@@ -224,6 +311,9 @@
       </details>
       <section>
         <h2>Server</h2>
+        {#if web}
+          <div class="small muted">This page works with the server it comes from, {hive.server}.</div>
+        {:else}
         <label class="field">Hive backend address
           <input type="url" bind:value={serverInput} placeholder="https://hive.example.com" data-testid="server-url"
             onkeydown={(e) => e.key === 'Enter' && saveServer()} />
@@ -243,6 +333,7 @@
             <label><input type="checkbox" bind:checked={recoverySaved} /> I have a separate recovery key and want to clear this device's saved access</label>
             <button class="btn danger" disabled={!recoverySaved} onclick={trustServer}>Trust this server and clear saved access</button><button class="btn" onclick={() => trust = null}>Cancel</button>
           </div>
+        {/if}
         {/if}
         <div class="small muted">
           {`Build ${hive.app?.commit ?? '—'} (v${hive.app?.version ?? '—'})`}{hive.backend ? ` · API ${hive.backend.version} (${hive.backend.commit})` : ''}
@@ -289,6 +380,7 @@
 
       {#if hive.hasServer}
         <HostedAgents />
+        {#if !web}
         <section>
           <h2>Signing identity</h2>
           {#if android}
@@ -327,25 +419,11 @@
           {#if signingMsg}<div class:error={signingErr} role="status" data-testid="signing-msg">{signingMsg}</div>{/if}
         </section>
 
-        <section>
-          <h2>This device</h2>
-          <div class="muted">{pairedText}</div>
-          {#if hive.device?.paired}
-            <div class="row"><button class="btn" onclick={disconnect}>Disconnect from Buzz on this device</button></div>
-          {:else if !pairing}
-            <div class="row"><button class="btn" onclick={beginPairing}>Connect to Buzz</button></div>
-          {/if}
-          {#if pairing}
-            <div class="card">
-              <div class="muted">Enter this code under Paired devices on an approved device to grant access.</div>
-              <div class="pair-code">{formatted(pairing.userCode)}</div>
-              <div class="muted small">Waiting for approval…</div>
-            </div>
-          {/if}
-          {#if pairingError}<div class="error">{pairingError}</div>{/if}
-        </section>
+        {/if}
 
-        <section>
+        {#if !web}{@render thisDevice()}{/if}
+
+        <section bind:this={pairedDevices}>
           <h2>Paired devices</h2>
           <div class="small muted">Approve or revoke other devices (a TV, for example). Each action is signed by your owner key.</div>
           <input type="text" bind:value={code} oninput={() => (pending = null)} placeholder="Pairing code from the TV or device" autocomplete="off" />

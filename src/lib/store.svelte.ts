@@ -65,6 +65,8 @@ class Hive {
   /** Showing the saved inbox from this time; null once a live refresh lands. */
   inboxSavedAt = $state<number | null>(null)
   error = $state<string | null>(null)
+  /** The server refused the last read: sign in or pair again. */
+  refused = $state(false)
   workingActivity = $state<WorkingActivity | null>(null)
   private activityGeneration = 0
   /** The quota ring for an agent's tile, or null when it has none. */
@@ -430,6 +432,7 @@ class Hive {
       this.payload = payload
       this.inboxSavedAt = null
       this.error = null
+      this.refused = false
       const viewingRootId = this.route.name === 'thread' ? this.route.rootId : null
       feedback.observeTriage(payload.threads, viewingRootId)
       void this.keepInbox(epoch, payload)
@@ -438,6 +441,7 @@ class Hive {
       this.error = errorMessage(e)
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
+        this.refused = true
         trace.clear()
         this.forgetSavedInbox()
       } else void this.keepInbox(epoch, null)

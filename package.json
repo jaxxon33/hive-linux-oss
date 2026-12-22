@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:web": "vite build --config vite.web.config.ts",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "api-types": "openapi-typescript https://raw.githubusercontent.com/jaxxon33/hive-api-oss/49704dd28a18357b88dce8f0bfbab74b24d28f9b/docs/openapi.json -o src/lib/api.gen.ts",
