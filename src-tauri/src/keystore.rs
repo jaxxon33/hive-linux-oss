@@ -305,6 +305,23 @@ mod tests {
         assert_eq!(a.load_keys(PUB3).await.unwrap().public_key().to_hex(), PUB3);
     }
 
+    /// HivePush.kt reads the pairing token under this same name.
+    #[tokio::test]
+    async fn device_token_is_saved_under_its_server() {
+        let store = Arc::new(MemoryStore::default());
+        let vault = Vault::new(store.clone()).for_server("https://a.example", false);
+        vault.save_device_token("token").await.unwrap();
+        assert_eq!(
+            store
+                .get("device-token|https://a.example")
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "token"
+        );
+        assert!(store.get(ACCOUNT_DEVICE_TOKEN).unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn legacy_fallback_requires_the_preexisting_origin() {
         let v = vault();

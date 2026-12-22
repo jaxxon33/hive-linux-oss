@@ -62,9 +62,21 @@ object HivePush {
     null
   }
 
-  /** The paired device token, decrypted with the app's Keystore key; null when not paired. */
-  fun deviceToken(context: Context): String? {
-    val digest = MessageDigest.getInstance("SHA-256").digest("$SERVICE\u0000$ACCOUNT_DEVICE_TOKEN".toByteArray())
+  /** The one server whose secrets may still be saved without its address (state.rs, bind_legacy_credentials). */
+  private fun legacyOrigin(context: Context): String? = try {
+    JSONObject(File(dir(context), "state.json").readText()).optString("legacy_credential_origin")
+  } catch (e: Exception) {
+    null
+  }
+
+  /** The token this phone was paired with on `server`; null when not paired there. Same lookup as Vault::device_token. */
+  fun deviceToken(context: Context, server: String): String? =
+    secret(context, "$ACCOUNT_DEVICE_TOKEN|$server")
+      ?: if (legacyOrigin(context) == server) secret(context, ACCOUNT_DEVICE_TOKEN) else null
+
+  /** A secret keystore_android.rs saved, decrypted with the app's Keystore key. */
+  private fun secret(context: Context, account: String): String? {
+    val digest = MessageDigest.getInstance("SHA-256").digest("$SERVICE\u0000$account".toByteArray())
     val file = File(dir(context), "secrets/secret-" + digest.take(16).joinToString("") { "%02x".format(it) })
     if (!file.exists()) return null
     return try {
@@ -83,10 +95,11 @@ object HivePush {
   /** POST JSON to hive-api with the device token. Returns the HTTP status, or null when unpaired or offline. */
   private fun post(context: Context, path: String, body: JSONObject, triage: Boolean = false): Int? {
     val server = serverUrl(context) ?: return null
-    val token = deviceToken(context) ?: return null
+    val token = deviceToken(context, server) ?: return null
     return try {
       val conn = URL(server + path).openConnection() as HttpURLConnection
       conn.requestMethod = "POST"
+      conn.instanceFollowRedirects = false
       conn.connectTimeout = 15000
       conn.readTimeout = 15000
       conn.doOutput = true
@@ -104,14 +117,28 @@ object HivePush {
     }
   }
 
+  /** The pairing and FCM token hive-api last accepted, so it is told again only when either changes. */
+  @Volatile private var registered: String? = null
+
   /** Tell hive-api where to send this phone's notifications. Blocking; call off the main thread. */
+  @Synchronized
   fun register(context: Context, fcmToken: String) {
+    val server = serverUrl(context)
+    val pairing = server?.let { deviceToken(context, it) }
+    if (pairing == null) {
+      registered = null
+      Log.i(TAG, "register: skipped (not paired)")
+      return
+    }
+    val key = "$server $pairing $fcmToken"
+    if (key == registered) return
     val body = JSONObject()
       .put("token", fcmToken)
       .put("environment", "fcm")
       .put("deviceName", "Hive 2 (${Build.MODEL})")
     val status = post(context, "/api/push/register", body)
-    Log.i(TAG, "register: ${status ?: "skipped (not paired or offline)"}")
+    if (status in 200..299) registered = key
+    Log.i(TAG, "register: ${status ?: "offline"}")
   }
 
   fun settle(context: Context, rootId: String, lastId: String, lastAt: String): Boolean {
