@@ -228,6 +228,35 @@ pub async fn devices_set_desktop(
 }
 
 #[tauri::command]
+pub async fn devices_set_displays(core: Ctx<'_>, id: String, allowed: bool) -> Result<()> {
+    let _connection = core.connection_gate.read().await;
+    core.devices_set_displays(&id, allowed).await
+}
+
+#[tauri::command]
+pub async fn displays_list(core: Ctx<'_>) -> Result<Value> {
+    let _connection = core.connection_gate.read().await;
+    core.displays_list().await
+}
+
+#[tauri::command]
+pub async fn displays_act(core: Ctx<'_>, id: String, action: String, body: Value) -> Result<()> {
+    let _connection = core.connection_gate.read().await;
+    core.displays_act(&id, &action, &body).await
+}
+
+#[tauri::command]
+pub async fn displays_manage(
+    core: Ctx<'_>,
+    id: Option<String>,
+    action: String,
+    body: Value,
+) -> Result<()> {
+    let _connection = core.connection_gate.read().await;
+    core.displays_manage(id.as_deref(), &action, &body).await
+}
+
+#[tauri::command]
 pub async fn desktop_status(core: Ctx<'_>) -> Result<crate::desktop::DesktopHttp> {
     let _connection = core.connection_gate.read().await;
     core.desktop_status().await

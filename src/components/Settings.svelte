@@ -191,7 +191,8 @@
   const saveDesktop = (device: PairedDevice) =>
     op(async () => {
       await api.devicesSetDesktop(device.id, !!device.desktopView, device.scope === 'triage' && !!device.desktopStop)
-      devMsg = `Desktop access saved for ${device.label}.`
+      if (device.displays !== undefined) await api.devicesSetDisplays(device.id, device.scope === 'triage' && device.displays)
+      devMsg = `Access saved for ${device.label}.`
     })
   const listDevices = () =>
     op(async () => {
@@ -374,7 +375,10 @@
               </div>
               <label class="small"><input type="checkbox" bind:checked={device.desktopView} /> See the desktop</label>
               <label class="small"><input type="checkbox" bind:checked={device.desktopStop} disabled={device.scope !== 'triage'} /> Stop the desktop</label>
-              <button class="btn" disabled={devBusy} onclick={() => saveDesktop(device)}>Save desktop access</button>
+              {#if device.displays !== undefined}
+                <label class="small"><input type="checkbox" bind:checked={device.displays} disabled={device.scope !== 'triage'} /> Use TVs</label>
+              {/if}
+              <button class="btn" disabled={devBusy} onclick={() => saveDesktop(device)}>Save access</button>
             </div>
           {/each}
           {#if revoking}

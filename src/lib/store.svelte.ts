@@ -1,6 +1,7 @@
 import { isWorking, type WorkingActivity } from './working'
 import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
+import { displayAccess, type DisplayAccess, type DisplayList, type TvItem } from './displays'
 import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriageChannel, TriagePayload, TriageThread, UsagePayload } from './types'
 import { splitOpen } from './carousel'
 import { parse } from './dates'
@@ -26,6 +27,7 @@ export type Route =
   | { name: 'quiet' }
   | { name: 'settings' }
   | { name: 'desktop' }
+  | { name: 'displays' }
   | { name: 'jobs' }
   | { name: 'deck' }
 
@@ -38,6 +40,7 @@ export type Modal =
   | { kind: 'members'; channelId: string }
   | { kind: 'restartAgents' }
   | { kind: 'quota'; providerId: string }
+  | { kind: 'tv'; rootId: string; items: TvItem[] }
   | { kind: 'search'; rootId: string | null }
   | null
 
@@ -118,6 +121,10 @@ class Hive {
   desktopError = $state<string | null>(null)
   desktopFence = $state(0)
   desktopControl = $state(false)
+  /** TVs, once this server and device can use them. */
+  displays = $state<DisplayList | null>(null)
+  displayAccess = $state<DisplayAccess>('none')
+  private displaysRead = 0
   private desktopRead = 0
   private desktopControlTicket = 0
 
@@ -355,6 +362,9 @@ class Hive {
     this.desktopFence++
     this.desktop = null
     this.desktopError = null
+    this.displaysRead++
+    this.displays = null
+    this.displayAccess = 'none'
     this.payload = null
     this.inboxSavedAt = null
     clearInbox(localStorage)
@@ -442,7 +452,23 @@ class Hive {
         this.forgetSavedInbox()
       } else void this.keepInbox(epoch, null)
     }
-    await this.refreshDesktop()
+    await Promise.all([this.refreshDesktop(), this.refreshDisplays()])
+  }
+
+  /** A blip keeps the last list; a server without displays, or a refusal, clears it. */
+  async refreshDisplays(): Promise<void> {
+    if (!this.server) return
+    const ticket = ++this.displaysRead
+    try {
+      const reply = await api.displays()
+      if (ticket !== this.displaysRead) return
+      const access = displayAccess(reply)
+      if (access === null) return
+      this.displayAccess = access
+      this.displays = access === 'ready' ? { displays: reply.body.displays ?? [], addUrl: reply.body.addUrl ?? '' } : null
+    } catch {
+      // Offline, or nothing to sign with: the list stays as it was.
+    }
   }
 
   async refreshDesktop(): Promise<boolean> {

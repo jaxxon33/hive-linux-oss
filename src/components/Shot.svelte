@@ -85,6 +85,9 @@
 {#if full}
   <Modal title="Screenshot" wide onclose={() => ((full = null), (saved = null))}>
     {#snippet actions()}
+      {#if hive.displays?.displays.length}
+        <button class="btn" data-testid="image-on-tv" onclick={() => { full = null; hive.modal = { kind: 'tv', rootId, items: [{ kind: 'image', url, label: 'Picture' }] } }}>Show on TV</button>
+      {/if}
       <button class="btn" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     {/snippet}
     {#if saved}<p class="muted">{saved}</p>{/if}

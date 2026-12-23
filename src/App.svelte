@@ -8,6 +8,8 @@
   import RestartAgents from './components/RestartAgents.svelte'
   import Composer from './components/Composer.svelte'
   import Desktop from './components/Desktop.svelte'
+  import Displays from './components/Displays.svelte'
+  import ShowOnTv from './components/ShowOnTv.svelte'
   import Filtered from './components/Filtered.svelte'
   import Jobs from './components/Jobs.svelte'
   import Deck from './components/Deck.svelte'
@@ -136,6 +138,8 @@
     <Jobs />
   {:else if route.name === 'desktop'}
     <Desktop />
+  {:else if route.name === 'displays'}
+    <Displays />
   {:else if route.name === 'deck'}
     <Deck />
   {:else}
@@ -160,6 +164,8 @@
     <NewProject hostedAgents={modal.hostedAgents} />
   {:else if modal?.kind === 'quota'}
     <QuotaModal providerId={modal.providerId} />
+  {:else if modal?.kind === 'tv'}
+    <ShowOnTv rootId={modal.rootId} items={modal.items} />
   {:else if modal?.kind === 'search'}
     <Search rootId={modal.rootId} />
   {/if}

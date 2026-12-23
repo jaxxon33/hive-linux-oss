@@ -7,6 +7,9 @@
   import type { ThreadEvent } from '../lib/types'
   import DriveVideo from './DriveVideo.svelte'
   import Shot from './Shot.svelte'
+  import TvIcon from './TvIcon.svelte'
+  import { tvItems } from '../lib/displays'
+  import { hive } from '../lib/store.svelte'
   import { driveLinks } from '../lib/drive'
 
   let {
@@ -28,6 +31,9 @@
   const parts = $derived(blocks(stripImageRefs(event.content, shots).trim()))
   const inline = (text: string) => withMentions(inlineSegments(text), mentionNames)
 
+  /** What in this post a TV could show; worked out only when there is a TV. */
+  const forTv = $derived(hive.displays?.displays.length ? tvItems(shots, videos, inlineSegments(event.content)) : [])
+
   function open(e: MouseEvent, href: string) {
     e.preventDefault()
     if (/^https?:\/\//i.test(href)) void openUrl(href)
@@ -39,6 +45,9 @@
   <header>
     <span class="author" class:me={owner}>{event.label}</span>
     <span class="muted small">{relative(event.createdAt, now)}</span>
+    {#if forTv.length}
+      <button class="tv" aria-label="Show on TV" title="Show on TV" data-testid="show-on-tv" onclick={() => (hive.modal = { kind: 'tv', rootId, items: forTv })}><TvIcon /></button>
+    {/if}
   </header>
   {#snippet rich(text: string)}{#each inline(text) as s}{#if s.type === 'text'}{s.text}{:else if s.type === 'bold'}<strong>{s.text}</strong>{:else if s.type === 'italic'}<em>{s.text}</em>{:else if s.type === 'code'}<code>{s.text}</code>{:else if s.type === 'link'}<a href={s.href} onclick={(e) => open(e, s.href)}>{s.text}</a>{:else}<span class="mention" class:me={!!ownerName && sameName(s.name, ownerName)}>{s.text}</span>{/if}{/each}{/snippet}
   <div class="body">
@@ -72,3 +81,9 @@
     </div>
   {/if}
 </article>
+
+<style>
+  .tv { margin-left: auto; padding: 4px 8px; background: none; border: 0; border-radius: 8px; color: var(--muted); }
+  .tv:hover { color: inherit; }
+  .tv:focus-visible { outline: 2px solid var(--accent); }
+</style>
