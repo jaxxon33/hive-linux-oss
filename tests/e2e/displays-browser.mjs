@@ -29,7 +29,7 @@ async function shot(name) { if (process.env.SHOTS) writeFileSync(`${process.env.
 const ROOT = '1'.repeat(64)
 const CHANNEL = '11111111-1111-4111-8111-111111111111'
 const fixture = `
-window.calls=[]; window.access=200;
+window.calls=[]; window.access=Number(sessionStorage.getItem('access')||200);
 window.list=[
  {id:'bridge-lounge',name:'Lounge TV',canPower:true,canEdit:false,state:'offline',detail:'Off',showing:null},
  {id:'kitchen',name:'Kitchen tablet',canPower:false,canEdit:true,state:'ready',detail:'Ready',showing:null}];
@@ -74,6 +74,17 @@ async function run(size, name) {
   await wd('POST', `/session/${sid}/url`, { url: app })
   await until('return !!document.querySelector("[data-testid=displays-open]")')
   await shot(`${name}-home`)
+  // Home leads to the TVs screen before this device is allowed; a server without displays has no icon.
+  await js('window.access=403')
+  await click('displays-open')
+  await until("return document.body.innerText.includes(\"isn't allowed to use TVs yet\")")
+  await js("sessionStorage.setItem('access','403')")
+  await wd('POST', `/session/${sid}/refresh`, {})
+  await until('return !!document.querySelector("[data-testid=displays-open]")')
+  await js("sessionStorage.removeItem('access')")
+  await wd('POST', `/session/${sid}/refresh`, {})
+  await until('return !!document.querySelector("[data-testid=displays-open]")')
+  console.log(`PASS ${name}: the TVs icon shows before the device is allowed`)
 
   // From a post: two links, so a choice, and only that link is sent.
   await js(`window.__hiveOpenThread('${ROOT}')`)
