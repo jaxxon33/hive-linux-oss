@@ -22,8 +22,8 @@ class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
 
   private var webView: WebView? = null
-  /** A thread a tapped notification asked for, until the web app takes it. */
-  private var pendingOpen: Pair<String?, String>? = null
+  /** The page function (and its arguments) a notification or link asked for, until the web app takes it. */
+  private var pendingOpen: Pair<String, String>? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -82,23 +82,33 @@ class MainActivity : TauriActivity() {
   }
 
   private fun takeOpenRequest(intent: Intent?) {
-    val root = intent?.getStringExtra(HivePush.EXTRA_ROOT) ?: return
-    pendingOpen = intent.getStringExtra(HivePush.EXTRA_CHANNEL) to root
-    intent.removeExtra(HivePush.EXTRA_ROOT)
+    val root = intent?.getStringExtra(HivePush.EXTRA_ROOT)
+    val link = intent?.data?.takeIf { it.scheme == "hive2" }
+    if (root != null) {
+      val channel = intent.getStringExtra(HivePush.EXTRA_CHANNEL)?.let { JSONObject.quote(it) } ?: "null"
+      pendingOpen = "__hiveOpenThread" to "${JSONObject.quote(root)},$channel"
+      intent.removeExtra(HivePush.EXTRA_ROOT)
+    } else if (link != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+      // Reopening Hive from Recents repeats the old link, which must not start another thread.
+      pendingOpen = "__hiveNewThread" to JSONObject.quote(link.toString())
+      intent.data = null
+    } else return
     deliverOpen(0)
   }
 
-  // App.svelte sets window.__hiveOpenThread once it has loaded, so retry
+  // App.svelte sets these functions once it has loaded, so retry
   // for a few seconds after a cold start.
   private fun deliverOpen(attempt: Int) {
-    val (channel, root) = pendingOpen ?: return
+    val request = pendingOpen ?: return
     val view = webView
     if (view == null) {
       if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
       return
     }
-    val args = JSONObject.quote(root) + "," + (channel?.let { JSONObject.quote(it) } ?: "null")
-    view.evaluateJavascript("window.__hiveOpenThread ? window.__hiveOpenThread($args) : false") { done ->
+    val (function, args) = request
+    view.evaluateJavascript("window.$function ? window.$function($args) : false") { done ->
+      // A newer request may have replaced this one; it has its own retries.
+      if (pendingOpen !== request) return@evaluateJavascript
       if (done == "true") pendingOpen = null
       else if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
     }

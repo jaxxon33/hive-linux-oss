@@ -23,6 +23,8 @@
   import Thread from './components/Thread.svelte'
   import UndoToast from './components/UndoToast.svelte'
   import { hive } from './lib/store.svelte'
+  import { api } from './lib/api'
+  import { linkedChannel, linkedMember, parseNewThreadLink } from './lib/new-thread-link'
   import { web } from './lib/platform'
   import { followHistory, linkedThread } from './lib/web/history'
 
@@ -38,6 +40,7 @@
     else if (linked) hive.openThread({ rootId: linked })
     ready = true
     ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
+    ;(window as unknown as { __hiveNewThread?: typeof openNewThreadLink }).__hiveNewThread = openNewThreadLink
   })
 
   function typing(target: EventTarget | null): boolean {
@@ -80,6 +83,28 @@
     trace.record('notification', rootId)
     hive.openThread({ rootId, channelId: channelId ?? undefined })
     return true
+  }
+
+  // MainActivity.kt calls this for a hive2://new-thread link from another app.
+  // False means "not yet" (projects still loading, or a message is being sent),
+  // so it asks again for a few seconds.
+  function openNewThreadLink(link: string): boolean {
+    const request = parseNewThreadLink(link)
+    if (!request || !hive.hasServer) return true
+    if (!hive.payload || hive.modalBusy) return false
+    const channel = linkedChannel(request.channel, hive.channels)
+    if (channel) void composeFor(channel.channelId, request.agent)
+    return true
+  }
+
+  async function composeFor(channelId: string, agent: string | null) {
+    const epoch = hive.connectionEpoch
+    const [members, agents] = agent
+      ? await Promise.all([api.members(channelId).catch(() => []), api.agents().catch(() => [])])
+      : [[], []]
+    // The server changed, or a send started, while the names loaded.
+    if (epoch !== hive.connectionEpoch || hive.modalBusy) return
+    hive.modal = { kind: 'composer', channelId, rootId: null, recipient: linkedMember(agent, members, agents) ?? undefined }
   }
 
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
@@ -174,7 +199,7 @@
   {#if modal?.kind === 'newThread'}
     <NewThread />
   {:else if modal?.kind === 'composer'}
-    {#key `${modal.channelId}|${modal.rootId}`}
+    {#key `${modal.channelId}|${modal.rootId}|${modal.recipient}`}
       <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} />
     {/key}
   {:else if modal?.kind === 'newDM'}
