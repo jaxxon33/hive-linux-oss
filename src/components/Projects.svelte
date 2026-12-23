@@ -24,6 +24,11 @@
     ).filter((g) => g.projects.length),
   )
 
+  const showing = $derived(hive.displays?.displays.find((d) => d.showing))
+  const tvLine = $derived(
+    showing ? `${showing.name}: ${showing.showing?.title}` : hive.displays ? (hive.displays.displays.map((d) => d.name).join(', ') || 'Add one') : 'Not allowed on this device yet',
+  )
+
   /** A project on home opens there; any other opens its own page. */
   function open(c: TriageChannel) {
     if (home.open.includes(c)) {
@@ -43,6 +48,11 @@
     {#if !quietOnly && hive.desktop}
       <button class="project-row" data-testid="desktop-row" onclick={() => hive.go({ name: 'desktop' })}>
         <span class="dot tone-{agentHolds(hive.desktop) ? 'fresh' : 'quiet'}"></span><b>Desktop</b><span class="spacer"></span><span class="muted">{holderLine(hive.desktop)}</span>
+      </button>
+    {/if}
+    {#if !quietOnly && hive.displayAccess !== 'none'}
+      <button class="project-row" data-testid="displays-row" onclick={() => hive.go({ name: 'displays' })}>
+        <span class="dot tone-{showing ? 'fresh' : 'quiet'}"></span><b>TVs</b><span class="spacer"></span><span class="muted">{tvLine}</span>
       </button>
     {/if}
     {#each groups as group (group.title)}

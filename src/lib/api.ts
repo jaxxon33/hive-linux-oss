@@ -4,6 +4,7 @@ import type { Person, ReactionSnapshot } from './tools'
 import type { JobsSnapshot } from './jobs'
 import type { Routine, RoutineDraft } from './routines'
 import type { DesktopFrame, DesktopHttp } from './desktop'
+import type { DisplaysHttp } from './displays'
 import type { WorkingActivity, ChangeSnapshot } from './working'
 import type { DriveVideo } from './drive'
 import { invoke } from '@tauri-apps/api/core'
@@ -73,6 +74,8 @@ export interface PairedDevice {
   createdAt: string
   desktopView?: boolean
   desktopStop?: boolean
+  /** May show things on TVs. Absent on servers without displays. */
+  displays?: boolean
 }
 
 export interface Pending {
@@ -150,6 +153,7 @@ export const api = {
     call<{ approved: boolean; label: string }>('devices_approve', { code, scope, desktopView, desktopStop }),
   devicesSetDesktop: (id: string, desktopView: boolean, desktopStop: boolean) =>
     call<{ updated: boolean }>('devices_set_desktop', { id, desktopView, desktopStop }),
+  devicesSetDisplays: (id: string, allowed: boolean) => call<void>('devices_set_displays', { id, allowed }),
   devicesRevoke: (id: string) => call<{ revoked: boolean }>('devices_revoke', { id }),
   jobs: () => call<JobsSnapshot>('api_jobs'),
   /** null when the server predates routines. */
@@ -162,6 +166,13 @@ export const api = {
     call<{ status: 'sent' | 'already_delivered'; eventId: string }>('routine_from_card',
       { expectedServer, draft, channelId, rootId, content, recipients, requestId }),
   jobEnabled: (id: string, enabled: boolean) => call<{ok: boolean; id: string; enabled: boolean}>('job_enabled', { id, enabled }),
+  displays: () => call<DisplaysHttp>('displays_list'),
+  /** Use a display: show an item, stop it, or turn the TV off. */
+  displaysAct: (id: string, action: 'show' | 'stop' | 'off', body: Record<string, unknown>) =>
+    call<void>('displays_act', { id, action, body }),
+  /** Change the list. Always signed by the owner. */
+  displaysManage: (id: string | null, action: 'add' | 'rename' | 'remove', body: Record<string, unknown>) =>
+    call<void>('displays_manage', { id, action, body }),
   desktopStatus: () => call<DesktopHttp>('desktop_status'),
   desktopFrame: () => call<DesktopFrame>('desktop_frame'),
   desktopStop: () => call<DesktopHttp>('desktop_stop'),

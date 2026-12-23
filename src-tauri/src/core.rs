@@ -100,6 +100,11 @@ fn search_path(query: &str, root: Option<&str>) -> Result<Option<String>> {
     Ok(Some(format!("/api/search?{}", pairs.finish())))
 }
 
+/// Display ids go into a path: letters, digits and dashes only.
+fn display_id_ok(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 80
@@ -1212,6 +1217,63 @@ impl Core {
         Ok(receipt)
     }
 
+    pub async fn devices_set_displays(&self, id: &str, allowed: bool) -> Result<()> {
+        if !valid_id(id) {
+            return Err(AppError::invalid("Invalid device id."));
+        }
+        let body = json!({"action": "set-displays", "id": id, "displays": allowed});
+        self.owner_call(Method::POST, "/api/auth/devices", Some(body))
+            .await
+            .map(|_| ())
+    }
+
+    // ---- displays (TVs) ------------------------------------------------
+
+    /// The list, or why there is none (404: an older server; 401/403: this
+    /// device is not allowed). Same credentials as the desktop view.
+    pub async fn displays_list(&self) -> Result<Value> {
+        let (status, _, body) = self
+            .desktop_exchange(Method::GET, "/api/displays", None)
+            .await?;
+        let body: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+        Ok(json!({"status": status, "body": body}))
+    }
+
+    /// Show an item on a display, stop it, or turn the TV off.
+    pub async fn displays_act(&self, id: &str, action: &str, body: &Value) -> Result<()> {
+        if !matches!(action, "show" | "stop" | "off") || !display_id_ok(id) {
+            return Err(AppError::invalid("Invalid display request."));
+        }
+        let path = format!("/api/displays/{id}/{action}");
+        let bytes = body.to_string().into_bytes();
+        let (status, _, reply) = self
+            .desktop_exchange(Method::POST, &path, Some(bytes))
+            .await?;
+        if !(200..300).contains(&status) {
+            return Err(AppError::http(status, error_message(&reply)));
+        }
+        Ok(())
+    }
+
+    /// Add, rename or remove a display. Always signed by the owner.
+    pub async fn displays_manage(
+        &self,
+        id: Option<&str>,
+        action: &str,
+        body: &Value,
+    ) -> Result<()> {
+        let path = match (id, action) {
+            (None, "add") => "/api/displays".to_string(),
+            (Some(id), "rename" | "remove") if display_id_ok(id) => {
+                format!("/api/displays/{id}/{action}")
+            }
+            _ => return Err(AppError::invalid("Invalid display request.")),
+        };
+        self.owner_call(Method::POST, &path, Some(body.clone()))
+            .await
+            .map(|_| ())
+    }
+
     pub async fn devices_revoke(&self, id: &str) -> Result<Value> {
         if !valid_id(id) {
             return Err(AppError::invalid("Invalid device id."));
@@ -1709,10 +1771,7 @@ impl Core {
             return self.owner_exchange(method, path, body).await;
         }
         let Some(token) = self.device_token().await else {
-            return Err(AppError::new(
-                "not_granted",
-                "This device cannot see the desktop.",
-            ));
+            return Err(AppError::new("not_granted", "Pair this device first."));
         };
         let mut request = self
             .http

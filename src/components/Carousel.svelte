@@ -7,6 +7,7 @@
   import { channelTitle } from '../lib/triage'
   import type { TriageChannel, TriageThread } from '../lib/types'
   import ThreadCard from './ThreadCard.svelte'
+  import TvIcon from './TvIcon.svelte'
   import WorkingBars from './WorkingBars.svelte'
 
   let { channels: live, quiet }: { channels: TriageChannel[]; quiet: number } = $props()
@@ -326,6 +327,9 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v12H3zM9 20h6M12 16v4" /></svg>
       </button>
     {/if}
+    {#if hive.displays?.displays.length}
+      <button class="btn tvs" class:held={hive.displays.displays.some((d) => d.showing)} aria-label="TVs" title="TVs" data-testid="displays-open" onclick={() => hive.go({ name: 'displays' })}><TvIcon /></button>
+    {/if}
     <div class="tabs" role="tablist" aria-label="Projects" bind:this={tabs}>
       {#each channels as c, i (c.channelId)}
         <button class="tab" role="tab" aria-selected={i >= first && i < first + columns} aria-label={described(c)} data-testid="tab-{c.channelId}" onclick={() => showTab(i)}>
@@ -371,10 +375,11 @@
   /* A short window or a phone on its side scrolls the page rather than squeezing the threads away. */
   .carousel { flex: 1 0 300px; min-height: 300px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
   .strip { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .all, .desk { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+  .all, .desk, .tvs { display: inline-flex; align-items: center; gap: 8px; flex: none; }
   .all :global(svg) { color: var(--accent); }
   .desk.held { background: var(--red); color: var(--dark); }
   .desk.draining { background: var(--yellow); color: var(--dark); }
+  .tvs.held { color: var(--accent); }
   .strip > .muted { flex: none; white-space: nowrap; }
   .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .tab { display: inline-flex; align-items: center; gap: 6px; flex: none; background: none; border: 1px solid transparent; border-radius: 10px; padding: 8px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
