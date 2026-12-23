@@ -131,3 +131,17 @@ A reply checks its full destination against the screen at Send and again
 after saving the draft, before invoking the native command. A notification
 can change screens during that wait. The draft stays with its original
 thread. A send already handed to the native publisher retains its target.
+
+## Browser version
+
+The browser runs the apps' own screens rather than a separate web app, so the
+two cannot drift apart: only the two Tauri modules are swapped, at build time,
+for `src/lib/web/`. The installed apps contain none of that code.
+
+A page is a weaker place for a key than the Secret Service or Keystore, so it
+never takes one. It asks a NIP-07 extension for each signature, checks that the
+answer is the owner's and is exactly what was asked, and leaves verifying the
+signature to the server and relay. The session is an HttpOnly cookie. The one
+credential scripts can read is the device token of a browser that was paired
+instead: it is scoped, revocable in Paired devices, and the page's content
+policy allows no outside script.

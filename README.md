@@ -17,6 +17,7 @@ It signs and publishes events directly to the Block Buzz relay. Use
 | --- | --- |
 | `src-tauri/` | Rust: signing, NIP-98, Secret Service, relay publisher, HTTP, local state, Tauri commands |
 | `src/` | Svelte 5 + Vite + TypeScript UI. `src/lib/` is DOM-free logic with vitest tests |
+| `src/lib/web/` | The browser version's stand-in for the Rust commands |
 | `tests/mock-hive-api/` | Fixture server standing in for hive-api and the relay (verifies NIP-98) |
 | `tests/e2e/` | WebDriver smoke test of the real binary (`run.sh`) |
 | `packaging/arch/` | `PKGBUILD` for Omarchy / Arch |
@@ -31,7 +32,7 @@ npm ci
 npm run typecheck && npm test                       # frontend gates
 cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-cargo tauri dev                                     # needs: cargo install tauri-cli --version '^2'
+cargo tauri dev                                     # HIVE_DEV_HOST=0.0.0.0 opens the dev server to a phone; needs: cargo install tauri-cli --version '^2'
 ```
 
 The inbox, thread and agent-tile types in `src/lib/api.gen.ts` are generated from
@@ -57,6 +58,33 @@ videos in Drive folders shared with its service account; other links stay links.
 ```sh
 cd src-tauri && cargo tauri build      # deb + AppImage under target/release/bundle/
 ```
+
+## Browser version
+
+`npm run build:web` builds the same screens for a browser into `dist-web/`. Copy
+that folder to the server and point hive-api's `HIVE_WEB_DIR` at it; Hive then
+opens at `/hive/` on hive-api's address.
+
+`src/lib/web/invoke.ts` answers the commands Rust answers in the apps, so a new
+screen or feature reaches the browser too. A new Tauri command needs a line
+there: `src/lib/web/web.test.ts` fails until it has one.
+
+- **Signing in:** the owner's key stays in a Nostr signing extension (NIP-07:
+  Alby or nos2x on a computer, Nostash in Safari on iPhone). The page asks it for
+  one signature at a time. Signing in once gives a 30-day session cookie that
+  scripts cannot read. A browser without an extension can pair like a device, to
+  read, settle and snooze.
+- **Sending:** signed messages go straight to the relay when it shares the page's
+  address, otherwise through hive-api's `/api/relay/*`, which only passes them on.
+- **Unsent work** is kept in the browser's storage until the relay confirms it.
+  Signing out clears it.
+- **Only in the apps:** first-owner setup, switching servers, push notifications,
+  the saved offline inbox and Secure control. Authorizing a new hosted agent needs
+  an extension that offers `signSchnorr`.
+
+`node tests/e2e/web-browser.mjs` uses the built page in headless Chromium against
+the mock server, with hive-api's content policy and real signatures
+(`CHROMIUM_BINARY` picks the browser).
 
 ## Android
 

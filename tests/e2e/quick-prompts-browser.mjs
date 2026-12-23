@@ -103,7 +103,7 @@ try {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source })
   for (let n = 0; n < 50; n++) { try { if ((await fetch('http://127.0.0.1:19549')).ok) break } catch {} await delay(100) }
   await cdp('Page.navigate', { url: 'http://127.0.0.1:19549' })
-  await until(`document.body.textContent.includes('Fixture project')`)
+  await until(`document.body?.textContent.includes('Fixture project')`)
 
   // 1. Open project -> New Thread composer
   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.matches(".project .head")&&b.getAttribute("aria-label")?.includes("#Fixture project")).click()`)
@@ -147,7 +147,7 @@ try {
   assert.deepEqual(second.recipients, ['b'.repeat(64)])
 
   const history = () => evaluate("JSON.parse(localStorage.getItem('hive.thread-trace.v1'))")
-  const sent = (await history()).filter(row => ['reply', 'send', 'submit', 'sent'].includes(row.step))
+  const sent = (await history()).filter(row => ['reply', 'send', 'submit', 'sent', 'failed'].includes(row.step))
   assert.deepEqual(sent.map(row => row.step), ['reply', 'send', 'submit', 'sent'])
   assert.equal(new Set(sent.map(row => row.thread)).size, 1)
 

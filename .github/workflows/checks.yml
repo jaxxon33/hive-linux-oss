@@ -1,5 +1,12 @@
 name: Checks
-on: [push, pull_request]
+# One run per change: branches run through their pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -23,6 +30,11 @@ jobs:
         run: npm run api-types -- --check
       - run: npm run typecheck && npm test
       - run: npm run build
+      - name: Build the browser version and use it in Chrome
+        env:
+          CHROMIUM_BINARY: /usr/bin/google-chrome
+          E2E_SHOTS: ${{ runner.temp }}/hive-web
+        run: npm run build:web && node tests/e2e/web-browser.mjs
       - name: Check and test Rust
         working-directory: src-tauri
         run: |

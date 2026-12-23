@@ -5,6 +5,7 @@
   import { api as commands, errorMessage, type SetupStatus, type HostedAgent, type HostedProvider, type SignInCheck } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
+  import { web } from '../lib/platform'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(commands, () => !hive.switching && openedConnection === hive.connectionEpoch)
   let recoveryInput = $state('')
@@ -127,7 +128,7 @@
 <svelte:window onblur={() => { recovery = ''; recoveryInput = ''; apiKey = '' }} />
 <section>
   <h2>Your server and agents</h2>
-  <p class="small muted">Hive connects to a server you operate. Install the Hive server package first, then save its HTTPS address above.</p>
+  {#if !web}<p class="small muted">Hive connects to a server you operate. Install the Hive server package first, then save its HTTPS address above.</p>{/if}
   <details><summary>Server setup guide</summary><pre style="white-space:pre-wrap;font:inherit;line-height:1.6">{selfHostGuide}</pre></details>
   <button class="btn" disabled={busy} onclick={() => run(check)}>Check server setup</button>
   {#if busy}<p role="status">Working…</p>{/if}
@@ -136,7 +137,9 @@
     <p class="small">Server {status.release ?? status.version.version} · {status.claimed ? 'Already claimed' : 'Ready for its first owner'}</p>
     <p class="small muted">Installation: {status.installPubkey}</p>
     {#if status.ownerSource === 'config'}
-      <p class="small muted">Private deployment: ownership is managed in the server configuration. Use Signing identity and device pairing below.</p>
+      <p class="small muted">Private deployment: ownership is managed in the server configuration. {web ? 'Sign in and pair devices on this page.' : 'Use Signing identity and device pairing below.'}</p>
+    {:else if !status.claimed && web}
+      <p class="small muted">Claim this server from a Hive app on a computer or phone. The browser never holds your key, so it can't create one.</p>
     {:else if !status.claimed}
       <button class="btn" disabled={busy} onclick={() => run(generate)}>{hive.signing.saved ? 'Show recovery key' : 'Create my signing identity'}</button>
       {#if recovery}
@@ -152,8 +155,12 @@
         <button class="btn primary" disabled={busy || !backedUp || !code.trim()} onclick={() => run(claim)}>Claim my server</button>
       {/if}
     {:else}
+      {#if web}
+        {#if !hive.signing.saved}<p class="small muted">Sign in below to manage agents.</p>{/if}
+      {:else}
       <p class="small muted">{hive.signing.saved ? "The owner's signing identity is saved on this device." : "Import the owner's recovery key in Signing identity below, then connect this device. Pairing alone does not make another device an owner."}</p>
       <button class="btn" disabled={busy || !hive.signing.saved} onclick={() => run(connect)}>Connect this owner device</button>
+      {/if}
       <button class="btn" disabled={busy || !hive.signing.saved} onclick={() => run(load)}>Load agents and connections</button>
       {#if supported}
         <p class="small muted">Agents run on your server. Provider requests can incur charges. A running process does not confirm a reply.</p>

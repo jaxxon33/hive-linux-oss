@@ -23,6 +23,8 @@
   import Thread from './components/Thread.svelte'
   import UndoToast from './components/UndoToast.svelte'
   import { hive } from './lib/store.svelte'
+  import { web } from './lib/platform'
+  import { followHistory, linkedThread } from './lib/web/history'
 
   let ready = $state(false)
 
@@ -30,6 +32,10 @@
     await hive.init()
     // First run: no server yet, so go straight to Settings.
     if (!hive.hasServer) hive.go({ name: 'settings' })
+    // On the web: a TV's pairing link, or a link to one thread.
+    const linked = web ? linkedThread(location.hash) : null
+    if (web && new URLSearchParams(location.search).has('pair')) hive.go({ name: 'settings' })
+    else if (linked) hive.openThread({ rootId: linked })
     ready = true
     ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
   })
@@ -109,6 +115,25 @@
       }
     }
   }
+
+  // The browser's Back button walks the same levels as Esc.
+  const syncHistory = web
+    ? followHistory({
+        back: goBackOneLevel,
+        openThread: (rootId) => { hive.modal = null; hive.openThread({ rootId }) },
+        now: () => ({ deeper: hive.path.length > 0 || !!hive.modal, rootId: hive.screenRoot }),
+      })
+    : null
+  // Signed out on the web: the sign-in is in Settings. Once, so Back still works.
+  let sentToSignIn = false
+  $effect(() => {
+    if (!web || !ready) return
+    syncHistory?.()
+    if (hive.refused && !sentToSignIn) {
+      sentToSignIn = true
+      if (hive.route.name !== 'settings') hive.go({ name: 'settings' })
+    }
+  })
 
   const route = $derived(hive.route)
   const modal = $derived(hive.modal)
