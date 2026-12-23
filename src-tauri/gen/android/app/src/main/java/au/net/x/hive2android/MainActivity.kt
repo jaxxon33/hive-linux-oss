@@ -52,6 +52,8 @@ class MainActivity : TauriActivity() {
 
   override fun onPause() {
     HiveFeedback.setForeground(false)
+    // Pairing happens inside the page, so register by the time the app is left.
+    registerForPush()
     super.onPause()
   }
 
@@ -61,8 +63,7 @@ class MainActivity : TauriActivity() {
   }
 
   // Ask for the notification permission (Android 13+), and register this
-  // phone with hive-api on every start (FCM tokens change; registering is
-  // idempotent). Skipped quietly until the app is paired.
+  // phone with hive-api on every start.
   private fun setUpNotifications() {
     HivePush.ensureChannel(this)
     if (Build.VERSION.SDK_INT >= 33 &&
@@ -70,7 +71,11 @@ class MainActivity : TauriActivity() {
     ) {
       requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
-    android.util.Log.i("HivePush", "requesting FCM token")
+    registerForPush()
+  }
+
+  // Skipped quietly until the app is paired, and while nothing has changed.
+  private fun registerForPush() {
     FirebaseMessaging.getInstance().token
       .addOnSuccessListener { token -> thread { HivePush.register(applicationContext, token) } }
       .addOnFailureListener { e -> android.util.Log.w("HivePush", "no FCM token: $e") }

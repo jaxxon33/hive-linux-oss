@@ -5,12 +5,16 @@
 //
 //   node tests/mock-hive-api/server.mjs [--port 3100]
 //
+// For the browser build: HIVE_MOCK_WEB_DIR serves it at /hive/, and
+// HIVE_MOCK_REQUIRE_AUTH=1 refuses reads without a session or a paired device.
+//
 // Test controls (no auth): GET /__test/state, POST /__test/lose-next-receipt,
 // POST /__test/reset.
 import http from 'node:http'
 import https from 'node:https'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { getPublicKey, verifyEvent, nip19 } from 'nostr-tools'
 
 const SK = new Uint8Array(32); SK[31] = 3 // public scalar-3 test key
@@ -22,6 +26,11 @@ const MEDIA_HOST = 'media.mock.test'
 const SHA = 'c3'.repeat(32)
 
 const portArg = process.argv.indexOf('--port')
+const WEB_DIR = process.env.HIVE_MOCK_WEB_DIR
+const REQUIRE_AUTH = process.env.HIVE_MOCK_REQUIRE_AUTH === '1'
+const WEB_TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', webmanifest: 'application/manifest+json' }
+// The policy hive-api sends with the page (src/routes/web_routes.rs there).
+const PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const PORT = portArg > 0 ? Number(process.argv[portArg + 1]) : 0
 const now = () => Date.now()
 const hoursAgo = (h) => new Date(now() - h * 3600_000).toISOString()
@@ -78,6 +87,7 @@ function fixtures() {
     events: {}, // rootId -> [events]
     relayEvents: [],
     usedNip98: new Map(),
+    sessions: new Set(),
     log: [],
     devices: [{ id: 'dev-1', label: 'Living room TV', scope: 'view', createdAt: hoursAgo(100) }],
     pendingPair: { ABCD1234: { label: 'Kitchen TV', expiresAt: hoursAgo(-1) } },
@@ -122,8 +132,14 @@ function payload() {
 }
 
 // ---- NIP-98 ----
+/** The browser page is opened on `localhost`, so its relay is another origin, as on a real server. */
+function relayOrigin(req) { return WEB_DIR ? `http://127.0.0.1:${server.address().port}` : origin(req) }
 function origin(req) { return (req.socket.encrypted ? 'https://' : 'http://') + req.headers.host }
+const signedIn = (req) => S.sessions.has(/(?:^|; )buzz_triage=([0-9a-f]+)/.exec(req.headers.cookie ?? '')?.[1])
+
 function checkNip98(req, body, { windowSecs }) {
+  // The owner's browser session; writes need the header other sites can't send.
+  if (!req.headers.authorization && signedIn(req) && (req.method === 'GET' || req.headers['x-buzz-triage'] === '1')) return { ok: true }
   const header = req.headers.authorization ?? ''
   if (!header.startsWith('Nostr ')) return { ok: false, why: 'missing Nostr authorization' }
   let ev
@@ -152,6 +168,7 @@ const ownerOrDevice = (req, body, scopeNeeded) => {
     if (scopeNeeded === 'triage' && dev.scope !== 'triage') return { error: 'view-only device' }
     return { who: 'device' }
   }
+  if (checkNip98(req, body, { windowSecs: 60 }).ok) return { who: 'owner' }
   return { error: 'unauthorized' }
 }
 
@@ -165,6 +182,47 @@ async function handle(req, res) {
   if (path === '/__test/state') return json(res, 200, { relayEvents: S.relayEvents, log: S.log, channels: S.channels.map((c) => c.channelId), members: S.members, threads: S.threads.map((t) => ({ rootId: t.rootId, status: t.status })) , devices: S.devices, tokens: [...S.deviceTokens.keys()].length, ownerNsec: OWNER_NSEC })
   if (path === '/__test/lose-next-receipt' && req.method === 'POST') { S.loseNextReceipt = true; return json(res, 200, { ok: true }) }
   if (path === '/__test/reset' && req.method === 'POST') { S = fixtures(); return json(res, 200, { ok: true }) }
+
+  // ---- the browser build ----
+  if (WEB_DIR && path === '/hive') { res.writeHead(307, { location: '/hive/' + url.search }); return res.end() }
+  if (WEB_DIR && path.startsWith('/hive/')) {
+    const name = path.slice(6) || 'index.html'
+    const type = WEB_TYPES[name.split('.').pop()]
+    if (!type || !/^[\w-]+(\.[\w-]+)*(\/[\w-]+(\.[\w-]+)*)*$/.test(name)) return json(res, 404, { error: 'not found' })
+    try {
+      const file = readFileSync(join(WEB_DIR, name))
+      return json(res, 200, file, { 'content-type': type, 'content-security-policy': PAGE_POLICY, 'x-content-type-options': 'nosniff' })
+    } catch { return json(res, 404, { error: 'not found' }) }
+  }
+  if (path === '/api/auth/session') {
+    if (req.method === 'POST') {
+      const { event } = JSON.parse(body.toString())
+      const tag = (n) => event.tags.find((t) => t[0] === n)?.[1]
+      const ok = verifyEvent(event) && event.pubkey === OWNER && event.kind === 27235 && tag('u') === origin(req) + path && tag('method') === 'POST'
+      if (!ok || req.headers['x-buzz-triage'] !== '1') return json(res, 401, { error: 'sign-in refused' })
+      const token = sha256hex(Buffer.from(event.id))
+      S.sessions.add(token)
+      return json(res, 200, { signedIn: true }, { 'set-cookie': `buzz_triage=${token}; Path=/; HttpOnly; SameSite=Strict` })
+    }
+    if (req.method === 'DELETE') S.sessions.clear()
+    return json(res, 200, { signedIn: signedIn(req), requireSession: false })
+  }
+  if (path === '/api/setup/status') {
+    return json(res, 200, { claimed: true, ownerSource: 'config', installPubkey: null, owner: OWNER, release: null, version: { version: '0.9.0', commit: 'abcdef0' }, capabilities: { bootstrap: ['setup-status-v1'], hosted: { available: false } } })
+  }
+  if (path.startsWith('/api/relay/')) {
+    // hive-api's pass-through: the owner's session, then the relay's own answer.
+    if (!checkNip98(req, body, { windowSecs: 60 }).ok) return json(res, 401, { error: 'sign in' })
+    const reply = await fetch(relayOrigin(req) + path.slice('/api/relay'.length), {
+      method: req.method, body, headers: { authorization: req.headers['x-relay-authorization'], 'content-type': req.headers['content-type'] },
+    }).catch(() => null)
+    if (!reply) return json(res, 502, { error: 'The relay is not responding. Your draft is saved.' })
+    return json(res, reply.status, await reply.json(), { 'x-hive-relay': '1' })
+  }
+  if (REQUIRE_AUTH && path.startsWith('/api/') && !path.startsWith('/api/auth/device') && !path.startsWith('/api/triage/drive/stream/')) {
+    const device = S.deviceTokens.has((req.headers.authorization ?? '').replace(/^Device /, ''))
+    if (!device && !signedIn(req)) return json(res, 401, { error: 'sign in or pair this device' })
+  }
 
   // ---- reads (open, like a tailnet-only hive-api without "require sign-in") ----
   if (req.method === 'GET') {
@@ -190,7 +248,7 @@ async function handle(req, res) {
     })
     if (path === '/api/gx10/system') return json(res, 200, { ok: true, cpuPercent: 23.4, gpuPercent: 71.2, collectedAt: new Date().toISOString(), stale: false, error: null })
     if (path === '/api/version') return json(res, 200, { version: '0.9.0', commit: 'abcdef0123456789' })
-    if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: origin(req) + '/events', relayUrl: origin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST, usageConfigured: true })
+    if (path === '/api/chat/config') return json(res, 200, { ownerPubkey: OWNER, nip98EventsUrl: relayOrigin(req) + '/events', relayUrl: relayOrigin(req).replace('http', 'ws'), mediaHost: MEDIA_HOST, usageConfigured: true })
     if (path === '/api/agents') return json(res, 200, { agents: [
       { pubkey: AGENT_A, displayName: 'Alpha Bee', name: 'alpha', archived: false },
       { pubkey: AGENT_B, name: 'beta' },

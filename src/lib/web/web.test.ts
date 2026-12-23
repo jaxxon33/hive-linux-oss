@@ -1,0 +1,291 @@
+import { finalizeEvent, getPublicKey, verifyEvent } from 'nostr-tools'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import apiSource from '../api.ts?raw'
+import { invoke, supported } from './invoke'
+import { setSession } from './http'
+import { linkedThread } from './history'
+import { compose } from './relay'
+import { definition } from './routines'
+import { sha256Hex as sha } from './signer'
+
+const KEY = new Uint8Array(32).fill(7)
+const OWNER = getPublicKey(KEY)
+const AGENT = 'a1'.repeat(32)
+const ROOT = '1'.repeat(64)
+const CHANNEL = '11111111-1111-4111-8111-111111111111'
+const PAGE = 'https://hive.example'
+const RELAY = 'https://relay.example'
+
+interface Seen { method: string; path: string; headers: Headers; body: any }
+let seen: Seen[]
+let relay: { events: any[]; lose: boolean; refuse: string | null; expired: boolean }
+let config: Record<string, unknown>
+let roster: Record<string, unknown>[]
+let sessionOn: boolean
+
+const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers })
+
+/** hive-api and the relay behind it. */
+async function server(input: string, init: RequestInit = {}): Promise<Response> {
+  const path = String(input)
+  const headers = new Headers(init.headers)
+  const method = init.method ?? 'GET'
+  seen.push({ method, path, headers, body: init.body })
+  if (method !== 'GET' && path.startsWith('/')) expect(headers.get('x-buzz-triage')).toBe('1')
+  if (path === '/api/auth/session') {
+    if (method === 'POST') {
+      const { event } = JSON.parse(init.body as string)
+      const ok = verifyEvent(event) && event.pubkey === OWNER && event.tags.some((t: string[]) => t[0] === 'u' && t[1] === `${PAGE}/api/auth/session`)
+      sessionOn = ok
+      return ok ? reply(200, { signedIn: true }) : reply(401, { error: 'bad sign-in' })
+    }
+    if (method === 'DELETE') sessionOn = false
+    return reply(200, { signedIn: sessionOn })
+  }
+  if (path === '/api/setup/status') return reply(200, { owner: OWNER })
+  if (path === '/api/chat/config') return reply(200, config)
+  if (path.endsWith('/members')) return reply(200, { members: roster })
+  if (path.startsWith('/api/relay/')) {
+    if (relay.expired) return reply(401, { error: 'sign in' })
+    const action = path.slice('/api/relay/'.length)
+    return relayReply(action, `${RELAY}/${action}`, method, headers.get('x-relay-authorization')!, init.body as any)
+  }
+  if (path.startsWith(RELAY)) return relayReply(path.slice(RELAY.length + 1), path, method, headers.get('authorization')!, init.body as any)
+  return reply(404, { error: 'not found' })
+}
+
+function relayReply(action: string, url: string, method: string, authorization: string, body: any): Response {
+  const through = { 'x-hive-relay': '1' }
+  const auth = JSON.parse(atob(authorization.replace('Nostr ', '').replaceAll('-', '+').replaceAll('_', '/')))
+  expect(verifyEvent(auth)).toBe(true)
+  const tag = (name: string) => auth.tags.find((t: string[]) => t[0] === name)?.[1]
+  if (action === 'upload') {
+    expect([auth.kind, tag('t'), tag('x'), tag('server')]).toEqual([24242, 'upload', sha(body), 'relay.example'])
+    return reply(200, { url: `https://media.example/media/${sha(body)}.png`, sha256: sha(body), size: body.length, type: 'image/png' }, through)
+  }
+  expect([auth.kind, tag('u'), tag('method'), tag('payload')]).toEqual([27235, url, method, sha(body)])
+  if (action === 'query') {
+    const [filter] = JSON.parse(body)
+    return reply(200, relay.events.filter(e => filter.ids.includes(e.id)), through)
+  }
+  const event = JSON.parse(body)
+  expect(verifyEvent(event)).toBe(true)
+  if (relay.refuse) return reply(200, { accepted: false, event_id: event.id, message: relay.refuse }, through)
+  if (relay.events.some(e => e.id === event.id)) return reply(200, { accepted: false, event_id: event.id, message: event.kind === 9007 ? 'duplicate: channel already exists' : 'duplicate: have it' }, through)
+  relay.events.push(event)
+  if (relay.lose) {
+    relay.lose = false
+    throw new TypeError('connection lost')
+  }
+  return reply(200, { accepted: true, event_id: event.id, message: '' }, through)
+}
+
+class Memory {
+  [key: string]: unknown
+  getItem(key: string) { return (this[key] as string | undefined) ?? null }
+  setItem(key: string, value: string) { this[key] = String(value) }
+  removeItem(key: string) { delete this[key] }
+}
+
+const signer = (key: Uint8Array, change: (event: any) => any = e => e) =>
+  ({ signEvent: async (draft: any) => ({ ...finalizeEvent(change(draft), key) }) })
+
+beforeEach(() => {
+  seen = []
+  relay = { events: [], lose: false, refuse: null, expired: false }
+  sessionOn = true
+  setSession(null)
+  config = { ownerPubkey: OWNER, nip98EventsUrl: `${RELAY}/events`, relayUrl: 'wss://relay.example', mediaHost: 'media.example' }
+  roster = [{ pubkey: OWNER, role: 'owner', label: 'Owner' }, { pubkey: AGENT, role: 'bot', label: 'Bee' }, { pubkey: 'nope' }]
+  vi.stubGlobal('fetch', server)
+  vi.stubGlobal('localStorage', new Memory())
+  vi.stubGlobal('location', new URL(`${PAGE}/hive/`))
+  vi.stubGlobal('nostr', signer(KEY))
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const reply1 = { channelId: CHANNEL, rootId: ROOT, content: 'Ship it', recipients: [AGENT], requestId: null }
+const send = (over = {}) => invoke<{ status: string; eventId: string }>('send_message', { ...reply1, ...over })
+const draft = (over = {}) => invoke<any>('draft_get', { channelId: CHANNEL, rootId: ROOT, ...over })
+const kept = () => Object.keys(localStorage).filter(k => k.startsWith('hive.web.'))
+
+describe('every app command has a web answer', () => {
+  it('except setup and native-only ones', () => {
+    const used = [...apiSource.matchAll(/call(?:<.*>)?\(\s*'([a-z0-9_]+)'/g)].map(m => m[1])
+    expect(used.length).toBeGreaterThan(60)
+    expect(used.filter(c => !supported.includes(c)).sort()).toEqual([
+      'config_set_server', 'desktop_secure_control', 'server_review', 'server_trust_replacement',
+      'setup_claim', 'setup_generate', 'setup_import', 'setup_pair_owner', 'setup_recovery',
+    ])
+    expect(supported.filter(c => !used.includes(c))).toEqual([])
+  })
+  it('and those say to use an app', async () => {
+    await expect(invoke('setup_generate')).rejects.toMatchObject({ kind: 'unsupported' })
+  })
+})
+
+describe('messages', () => {
+  it('signs a reply for the relay and clears the draft', async () => {
+    await invoke('draft_save', { channelId: CHANNEL, rootId: ROOT, text: 'Ship', recipients: [AGENT] })
+    const sent = await send()
+    expect(sent).toEqual({ status: 'sent', eventId: relay.events[0].id })
+    expect(relay.events[0]).toMatchObject({ kind: 9, content: 'Ship it', tags: [['h', CHANNEL], ['p', AGENT], ['e', ROOT, '', 'reply']] })
+    expect(kept()).toEqual([])
+    expect(seen.at(-1)!.headers.has('authorization')).toBe(false)
+  })
+
+  it('posts straight to a relay on the same address', async () => {
+    vi.stubGlobal('location', new URL(`${RELAY}/hive/`))
+    await send()
+    expect(seen.at(-1)!.path).toBe(`${RELAY}/events`)
+    expect(relay.events).toHaveLength(1)
+  })
+
+  it('marks an approval as a reply to its request', async () => {
+    const request = '2'.repeat(64)
+    await send({ requestId: request })
+    expect(relay.events[0].tags.slice(2)).toEqual([['e', ROOT, '', 'root'], ['e', request, '', 'reply']])
+    await send({ requestId: ROOT, content: 'Yes' })
+    expect(relay.events[1].tags.slice(2)).toEqual([['e', ROOT, '', 'reply']])
+  })
+
+  it('resends the same event after a lost receipt', async () => {
+    relay.lose = true
+    await expect(send()).rejects.toMatchObject({ kind: 'network' })
+    expect((await draft()).pending.id).toBe(relay.events[0].id)
+    await invoke('draft_save', { channelId: CHANNEL, rootId: ROOT, text: 'changed', recipients: [] })
+    expect((await draft()).text).toBe('Ship it')
+    expect(await send()).toEqual({ status: 'sent', eventId: relay.events[0].id })
+    expect(relay.events).toHaveLength(1)
+  })
+
+  it('looks an old event up instead of sending it twice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    relay.lose = true
+    await expect(send()).rejects.toMatchObject({ kind: 'network' })
+    vi.setSystemTime(Date.now() + 601_000)
+    expect(await send()).toEqual({ status: 'already_delivered', eventId: relay.events[0].id })
+    expect(relay.events).toHaveLength(1)
+  })
+
+  it('signs an old event again when the relay never got it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    relay.refuse = 'try later'
+    await expect(send()).rejects.toMatchObject({ message: 'try later' })
+    const first = (await draft()).pending.id
+    relay.refuse = null
+    vi.setSystemTime(Date.now() + 601_000)
+    const sent = await send()
+    expect(sent.status).toBe('sent')
+    expect(sent.eventId).not.toBe(first)
+  })
+
+  it('sends nothing when the browser cannot keep the signed event', async () => {
+    vi.stubGlobal('localStorage', Object.assign(new Memory(), { setItem() { throw new Error('full') } }))
+    await expect(send()).rejects.toMatchObject({ kind: 'storage' })
+    expect(relay.events).toEqual([])
+  })
+
+  it('refuses recipients outside the project, empty and overlong messages', async () => {
+    await expect(send({ recipients: ['b2'.repeat(32)] })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(send({ content: '  ' })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(send({ content: 'x'.repeat(32_001) })).rejects.toMatchObject({ kind: 'invalid' })
+    expect(relay.events).toEqual([])
+  })
+
+  it('keeps the draft and asks to sign in when the session ended', async () => {
+    relay.expired = true
+    await expect(send()).rejects.toMatchObject({ kind: 'auth_rejected' })
+    expect((await draft()).pending).toBeTruthy()
+  })
+})
+
+describe('signing extension', () => {
+  it('must be the owner, and must sign what was asked', async () => {
+    vi.stubGlobal('nostr', signer(new Uint8Array(32).fill(9)))
+    await expect(send()).rejects.toMatchObject({ kind: 'wrong_identity' })
+    vi.stubGlobal('nostr', signer(KEY, e => ({ ...e, content: 'something else' })))
+    await expect(send()).rejects.toMatchObject({ kind: 'invalid_event' })
+    vi.stubGlobal('nostr', undefined)
+    await expect(send()).rejects.toMatchObject({ kind: 'missing_key' })
+    expect(relay.events).toEqual([])
+  })
+
+  it('signs in and out, leaving nothing behind', async () => {
+    sessionOn = false
+    expect(await invoke('signing_status')).toEqual({ saved: false, pubkey: null })
+    expect(await invoke('signing_save', { nsec: '' })).toEqual({ saved: true, pubkey: OWNER })
+    await invoke('draft_save', { channelId: CHANNEL, rootId: null, text: 'half-written', recipients: [] })
+    expect(kept()).toHaveLength(1)
+    expect(await invoke('signing_remove')).toEqual({ saved: false, pubkey: null })
+    expect(kept()).toEqual([])
+  })
+})
+
+describe('attachments', () => {
+  it('uploads with a signature for the file, then names it in the message', async () => {
+    const got = await invoke<any>('attachment_upload', { channelId: CHANNEL, rootId: ROOT, name: 'a](x).png', bytes: [1, 2, 3] })
+    const hash = sha(Uint8Array.of(1, 2, 3))
+    expect(got.attachments).toEqual([{ name: 'a](x).png', url: `https://media.example/media/${hash}.png`, sha256: hash, size: 3, type: 'image/png' }])
+    await send()
+    expect(relay.events[0].content).toBe(`Ship it\n\n![a  x .png](https://media.example/media/${hash}.png)`)
+    expect(relay.events[0].tags.at(-1)).toEqual(['imeta', `url https://media.example/media/${hash}.png`, 'm image/png', `x ${hash}`, 'size 3'])
+  })
+  it('refuses a file on another host', async () => {
+    config.mediaHost = 'other.example'
+    await expect(invoke('attachment_upload', { channelId: CHANNEL, rootId: ROOT, name: 'a', bytes: [1] })).rejects.toMatchObject({ kind: 'upload' })
+    expect((await draft()).attachments).toEqual([])
+  })
+  it('leaves empty text out', () => expect(compose(' ', [])).toBe(''))
+})
+
+describe('projects', () => {
+  it('creates the channel, adds agents as bots and resumes after a failure', async () => {
+    roster = []
+    const { channelId } = await invoke<any>('project_draft_get')
+    await invoke('project_draft_update', { name: ' Plan ', about: '', visibility: 'private', selected: [AGENT, 'bad'] })
+    relay.lose = true
+    await expect(invoke('project_create')).rejects.toMatchObject({ kind: 'network' })
+    expect(await invoke('project_create')).toMatchObject({ channelId, completed: true })
+    expect(relay.events.map(e => [e.kind, e.tags])).toEqual([
+      [9007, [['h', channelId], ['name', 'Plan'], ['channel_type', 'stream'], ['visibility', 'private']]],
+      [9000, [['h', channelId], ['p', AGENT], ['role', 'bot']]],
+    ])
+    expect(kept()).toEqual([])
+  })
+})
+
+describe('routines', () => {
+  const routine = {
+    id: '22222222-2222-4222-8222-222222222222', channelId: CHANNEL, revision: null, name: 'Morning "brief"', text: '@Bee do it',
+    description: `hive-routine v1 repeat=daily tz=UTC at=07:00 agent=${AGENT}`, cron: '0 7 * * *', interval: null, enabled: true,
+  }
+  it('writes the recipe the apps write', () => {
+    expect(definition(routine)).toEqual({
+      tags: [['d', routine.id], ['h', CHANNEL]],
+      yaml: `name: "Morning \\"brief\\""\ndescription: "${routine.description}"\nenabled: true\ntrigger:\n  on: schedule\n  cron: "0 7 * * *"\n`
+        + `steps:\n  - id: ask_${AGENT.slice(0, 60)}\n    action: send_message\n    text: "@Bee do it"\n`,
+    })
+  })
+  it('matches the text checked in src-tauri/src/routines.rs', () => {
+    expect(definition({ ...routine, name: 'Prices: daily', text: '@Sol Check "prices"\nthen report', cron: '0 20 * * SUN', enabled: false,
+      description: 'hive-routine v1 repeat=days tz=Australia/Melbourne at=07:00 days=MON' }).yaml).toBe(
+      'name: "Prices: daily"\ndescription: "hive-routine v1 repeat=days tz=Australia/Melbourne at=07:00 days=MON"\n'
+      + 'enabled: false\ntrigger:\n  on: schedule\n  cron: "0 20 * * SUN"\nsteps:\n  - id: ask\n    action: send_message\n'
+      + '    text: "@Sol Check \\"prices\\"\\nthen report"\n')
+  })
+  it.each([
+    [{ cron: '60 7 * * *' }], [{ cron: '0 7 * * MON,MON' }], [{ cron: '0 7 1 * *' }], [{ cron: '07 7 * * *' }], [{ cron: null }],
+    [{ cron: null, interval: '25h' }], [{ interval: '1h' }], [{ text: 'no agent' }], [{ name: 'a\nb' }], [{ id: 'x' }],
+    [{ description: 'other' }], [{ revision: 'x' }],
+  ])('refuses %j', change => expect(() => definition({ ...routine, ...change })).toThrow())
+})
+
+it('reads a thread link', () => {
+  expect(linkedThread(`#thread=${ROOT}`)).toBe(ROOT)
+  expect(linkedThread('#thread=../x')).toBeNull()
+})
