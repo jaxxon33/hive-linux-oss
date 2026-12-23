@@ -170,6 +170,23 @@ function base64(data: Uint8Array): string {
   return btoa(binary)
 }
 
+// ---- TVs ----
+
+const displayPath = (id: unknown, action: string) => {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(id))) throw invalid('Unknown display.')
+  return `/api/displays/${id}/${action}`
+}
+
+async function displaysAct({ id, action, body }: Args) {
+  if (!['show', 'stop', 'off'].includes(action)) throw invalid('Unsupported display action.')
+  await post(displayPath(id, action), body)
+}
+
+async function displaysManage({ id, action, body }: Args) {
+  if (!['add', 'rename', 'remove'].includes(action)) throw invalid('Unsupported display action.')
+  await post(action === 'add' ? '/api/displays' : displayPath(id, action), body)
+}
+
 // ---- triage ----
 
 async function triageAction({ body }: Args) {
@@ -237,6 +254,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   devices_list: () => get('/api/auth/devices'),
   devices_approve: devicesApprove,
   devices_set_desktop: devicesSetDesktop,
+  devices_set_displays: async a => void await post('/api/auth/devices', { action: 'set-displays', id: deviceId(a.id), displays: a.allowed }),
   devices_revoke: a => post('/api/auth/devices', { action: 'revoke', id: deviceId(a.id) }),
 
   api_triage: () => get('/api/triage?view=compact'),
@@ -281,6 +299,10 @@ const commands: Record<string, (args: Args) => unknown> = {
   desktop_frame: desktopFrame,
   desktop_stop: () => desktop('POST', '/api/desktop/stop', {}),
   desktop_resume: a => desktop('POST', '/api/desktop/resume', { epoch: a.epoch, gen: a.gen }),
+
+  displays_list: () => desktop('GET', '/api/displays'),
+  displays_act: displaysAct,
+  displays_manage: displaysManage,
 
   draft_get: publishing.draftGet,
   draft_save: publishing.draftSave,

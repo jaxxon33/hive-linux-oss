@@ -43,6 +43,7 @@ async function server(input: string, init: RequestInit = {}): Promise<Response> 
     if (method === 'DELETE') sessionOn = false
     return reply(200, { signedIn: sessionOn })
   }
+  if (path.startsWith('/api/displays')) return method === 'GET' ? reply(200, { displays: [], addUrl: `${PAGE}/tv` }) : reply(200, { ok: true })
   if (path === '/api/setup/status') return reply(200, { owner: OWNER })
   if (path === '/api/chat/config') return reply(200, config)
   if (path.endsWith('/members')) return reply(200, { members: roster })
@@ -288,4 +289,16 @@ describe('routines', () => {
 it('reads a thread link', () => {
   expect(linkedThread(`#thread=${ROOT}`)).toBe(ROOT)
   expect(linkedThread('#thread=../x')).toBeNull()
+})
+
+describe('TVs', () => {
+  it('sends one item to one display and nothing else', async () => {
+    expect(await invoke('displays_list')).toEqual({ status: 200, body: { displays: [], addUrl: `${PAGE}/tv` } })
+    await invoke('displays_act', { id: 'bridge-lounge', action: 'show', body: { url: 'https://plan.example/', root: ROOT } })
+    expect([seen.at(-1)!.path, JSON.parse(seen.at(-1)!.body)]).toEqual(['/api/displays/bridge-lounge/show', { url: 'https://plan.example/', root: ROOT }])
+    await invoke('displays_manage', { id: null, action: 'add', body: { code: 'ABCDEFGH', name: 'Hall' } })
+    expect(seen.at(-1)!.path).toBe('/api/displays')
+    await expect(invoke('displays_act', { id: '../auth', action: 'show', body: {} })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(invoke('displays_act', { id: 'x', action: 'remove', body: {} })).rejects.toMatchObject({ kind: 'invalid' })
+  })
 })
