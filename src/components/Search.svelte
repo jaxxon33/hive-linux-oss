@@ -90,9 +90,9 @@
   {#if !searching}
   {#if !inThread}
     {#each flat as hit (hit.eventId)}
-      <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+      <button class="card link search-hit" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
         <span class="muted small">#{hit.channelName} · {hit.label} · {relative(hit.createdAt, hive.now)}</span>
-        <span>{hit.snippet}</span>
+        <span class="search-snippet">{hit.snippet}</span>
       </button>
     {/each}
   {:else}
@@ -100,9 +100,9 @@
       <section class="search-group">
         <h3 class="muted small">{group.name}</h3>
         {#each group.hits as hit (hit.eventId)}
-          <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+          <button class="card link search-hit" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
             <span class="muted small">{hit.label} · {relative(hit.createdAt, hive.now)}</span>
-            <span>{hit.snippet}</span>
+            <span class="search-snippet">{hit.snippet}</span>
           </button>
         {/each}
       </section>

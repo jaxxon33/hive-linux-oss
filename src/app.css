@@ -130,12 +130,18 @@ label.field { display: grid; gap: 4px; }
 }
 .sheet {
   background: var(--bg); border: 1px solid var(--border); border-radius: 14px;
-  width: min(720px, 100%); max-height: 100%; display: flex; flex-direction: column;
+  width: min(720px, 100%); max-width: 100%; min-width: 0; max-height: 100%;
+  display: flex; flex-direction: column;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
 }
 .sheet > header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .sheet > header h2 { font-size: 18px; flex: 1; }
-.sheet .body { padding: 16px 18px; overflow: auto; display: grid; gap: 14px; }
+/* minmax(0, 1fr) lets long search snippets shrink instead of stretching the sheet. */
+.sheet .body {
+  padding: 16px 18px; overflow: auto; display: grid; gap: 14px;
+  min-width: 0; grid-template-columns: minmax(0, 1fr);
+}
+.sheet .body > * { min-width: 0; max-width: 100%; }
 
 /* thread view */
 .thread-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; flex: 1; min-height: 0; }
@@ -143,8 +149,10 @@ label.field { display: grid; gap: 4px; }
 .messages { overflow: auto; display: grid; gap: 12px; align-content: start; padding: 4px 6px 24px 0; min-height: 0; }
 .message { position: relative; background: var(--message); border-radius: 14px; padding: 12px 16px; overflow-wrap: anywhere; }
 .message.hit { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.search-group { display: grid; gap: 8px; }
+.search-group { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .search-group h3 { margin: 0; }
+.search-hit { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.search-snippet { overflow-wrap: anywhere; white-space: pre-wrap; }
 .message.owner-mention::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--red); border-radius: 14px 0 0 14px; }
 .message header { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }
 .message .author { font-weight: 700; color: var(--cyan); }
@@ -201,8 +209,9 @@ label.field { display: grid; gap: 4px; }
 .menu button:hover, .menu button:focus-visible { background: var(--border); outline: none; }
 .relative { position: relative; }
 .snooze-menu { top: 100%; left: 0; }
-.card { background: var(--elevated); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
-.card.link { text-align: left; width: 100%; }
+.card { background: var(--elevated); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0; max-width: 100%; }
+.card > * { min-width: 0; }
+.card.link { text-align: left; width: 100%; overflow-wrap: anywhere; }
 .card.link:hover { border-color: var(--accent); }
 .bar { height: 8px; background: var(--border); border-radius: 4px; position: relative; overflow: visible; }
 .bar > span { display: block; height: 100%; border-radius: 4px; }
