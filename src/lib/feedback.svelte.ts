@@ -156,6 +156,7 @@ function deliverHaptic(kind: FeedbackHapticKind) {
 const initial = loadFeedbackPreferences(globalThis.localStorage)
 let soundsEnabled = $state(initial.soundsEnabled)
 let hapticsEnabled = $state(initial.hapticsEnabled)
+let voiceActive = false
 const incomingTracker = new IncomingFeedbackTracker()
 
 function syncAndroidBridge() {
@@ -208,6 +209,11 @@ export const feedback = {
     deliverHaptic('selection')
   },
 
+  /** While Hive listens or reads aloud, its other sounds and buzzes stay out of the way. */
+  setVoiceActive(active: boolean) {
+    voiceActive = active
+  },
+
   play(cue: FeedbackCue) {
     const isForeground = typeof document === 'undefined' ? true : !document.hidden
     const decision = evaluateFeedbackGate({
@@ -216,6 +222,7 @@ export const feedback = {
       hapticsEnabled,
       isForeground,
       supportsHaptics: this.supportsHaptics,
+      isVoiceActive: voiceActive,
     })
     if (decision.playSound) deliverSound(cue)
     if (decision.haptic) deliverHaptic(decision.haptic)

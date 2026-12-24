@@ -11,6 +11,8 @@
   import { tvItems } from '../lib/displays'
   import { phone } from '../lib/phone'
   import { hive } from '../lib/store.svelte'
+  import { voice } from '../lib/voice/audio'
+  import { replies } from '../lib/voice/replies.svelte'
   import { driveLinks } from '../lib/drive'
 
   let {
@@ -35,6 +37,9 @@
   /** What in this post a TV could show; worked out only when there is a TV. */
   const forTv = $derived(hive.displays?.displays.length ? tvItems(shots, videos, inlineSegments(event.content)) : [])
 
+  /** Reads the message aloud, where the phone can. */
+  const canRead = $derived(!!voice() && !!event.content.trim())
+
   let copied = $state(false)
   function copy() {
     phone()?.copy(event.content.trim())
@@ -56,6 +61,11 @@
     {#if phone()}
       <button class="tool" aria-label={copied ? 'Copied' : 'Copy message'} data-testid="copy-message" onclick={copy}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{#if copied}<path d="m5 13 4 4L19 7" />{:else}<rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" />{/if}</svg>
+      </button>
+    {/if}
+    {#if canRead}
+      <button class="tool" aria-label="Read aloud" data-testid="read-aloud" onclick={() => replies.read(event)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" /></svg>
       </button>
     {/if}
     {#if forTv.length}

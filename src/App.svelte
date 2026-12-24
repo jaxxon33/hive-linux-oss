@@ -10,6 +10,7 @@
   import Desktop from './components/Desktop.svelte'
   import Displays from './components/Displays.svelte'
   import ShowOnTv from './components/ShowOnTv.svelte'
+  import Talk from './components/Talk.svelte'
   import Filtered from './components/Filtered.svelte'
   import Jobs from './components/Jobs.svelte'
   import Deck from './components/Deck.svelte'
@@ -22,12 +23,14 @@
   import Settings from './components/Settings.svelte'
   import Thread from './components/Thread.svelte'
   import UndoToast from './components/UndoToast.svelte'
+  import VoiceReplyBanner from './components/VoiceReplyBanner.svelte'
   import { hive } from './lib/store.svelte'
   import { api } from './lib/api'
   import { linkedChannel, linkedMember, parseNewThreadLink } from './lib/new-thread-link'
   import { web } from './lib/platform'
   import { sharedText } from './lib/shared-text'
   import { phone } from './lib/phone'
+  import { voice } from './lib/voice/audio'
   import { followHistory, linkedThread } from './lib/web/history'
 
   let ready = $state(false)
@@ -217,11 +220,13 @@
     <Settings />
   {/if}
 
+  {#if voice()}<VoiceReplyBanner />{/if}
+
   {#if modal?.kind === 'newThread'}
     <NewThread shared={modal.shared} />
   {:else if modal?.kind === 'composer'}
     {#key `${modal.channelId}|${modal.rootId}|${modal.recipient}`}
-      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} shared={modal.shared} />
+      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} shared={modal.shared} dictate={modal.dictate} />
     {/key}
   {:else if modal?.kind === 'newDM'}
     <NewDM />
@@ -237,6 +242,8 @@
     <QuotaModal providerId={modal.providerId} />
   {:else if modal?.kind === 'tv'}
     <ShowOnTv rootId={modal.rootId} items={modal.items} />
+  {:else if modal?.kind === 'talk'}
+    <Talk />
   {:else if modal?.kind === 'search'}
     <Search rootId={modal.rootId} />
   {/if}

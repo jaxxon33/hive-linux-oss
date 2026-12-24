@@ -117,8 +117,22 @@ Also as on iPhone:
 - **Copy** on a message, **Save** and **Share** on a picture, **Take photo** in the
   composer.
 
-Voice, and the iPhone's Watch, CarPlay, Siri and Face ID features, are not in the
-Android app.
+Voice works as on iPhone, on Android 12 and later with on-device speech
+recognition installed:
+
+- **Speak** in the composer turns speech into text. Tap **Done**, check the words,
+  then Send. When the answer to a spoken message arrives, Hive reads it aloud
+  while it is open, with a bar to stop it, hear more or reply.
+- **Read aloud** on a message reads that message.
+- **Talk** (the microphone on Home) reads what needs you, one thread at a time.
+  Say *next*, *reply*, *settle*, *snooze* or *stop*. A reply is read back and goes
+  only after you say *send*.
+
+Speech becomes text on the phone and the recording is never sent. Leaving Hive or
+a phone call stops the microphone. Hive reads with a voice that works without the
+internet when the phone has one.
+
+The iPhone's Watch, CarPlay, Siri and Face ID features are not in the Android app.
 
 The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
 the Tailscale app). If Tailscale is off, the app shows a network error.

@@ -3,7 +3,9 @@
   import { hive } from '../lib/store.svelte'
   import { android } from '../lib/platform'
   import type { HiveFilter } from '../lib/triage'
+  import { voice } from '../lib/voice/audio'
   import Carousel from './Carousel.svelte'
+  import MicIcon from './MicIcon.svelte'
   import Telemetry from './Telemetry.svelte'
 
   // Empty counts other than "need you" are hidden (2026-10-09).
@@ -40,6 +42,9 @@
       <svg class="narrow-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
     </button>
     <span class="spacer"></span>
+    {#if voice()}
+      <button class="btn icon" aria-label="Talk" data-testid="talk-open" onclick={() => (hive.modal = { kind: 'talk' })}><MicIcon /></button>
+    {/if}
     <button class="btn" onclick={next} disabled={!hive.next(null)}>Next</button>
     <button class="btn icon" aria-label="Search" data-testid="hive-search" onclick={() => (hive.modal = { kind: 'search', rootId: null })}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>

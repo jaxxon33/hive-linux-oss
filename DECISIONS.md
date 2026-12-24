@@ -166,3 +166,20 @@ when Hive is reopened from Recents; that copy is ignored.
 
 The widget keeps the last inbox in the app's private files and marks it out of
 date rather than showing an old count as current. Unpairing removes it.
+
+## Android voice
+
+`HiveVoice.kt` (`window.__hiveVoice`) only listens and speaks. What to say, what a
+command means and when to send are decided in `src/lib/voice/`, which has no
+Android in it and is tested on its own.
+
+Speech is recognised on the device only (`createOnDeviceSpeechRecognizer`), so
+voice needs Android 12 and an installed language. There is no fall back to a
+network recognizer: Hive says it cannot listen instead.
+
+A spoken reply is read back and sent only on "send". Words that are not a clear
+command are asked again, never guessed. Settle and snooze check that the thread
+has not moved on since it was read out, as the buttons do.
+
+One thing holds the microphone or speaker at a time. Losing audio focus, a phone
+call or leaving Hive ends it, and words already heard stay in the composer.

@@ -57,6 +57,8 @@ export function cueRecipe(cue: FeedbackCue): readonly ToneNote[] | null {
       ]
     case 'swipeThreshold':
     case 'choiceTap':
+    case 'voiceStart':
+    case 'voiceStop':
       return null
   }
 }
