@@ -14,6 +14,7 @@ import { whileVisible } from './visibility'
 import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
+import { needsYouSnapshot, phone } from './phone'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -32,8 +33,9 @@ export type Route =
   | { name: 'deck' }
 
 export type Modal =
-  | { kind: 'newThread' }
-  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean }
+  /** `shared`: text another app shared, to start the message with. */
+  | { kind: 'newThread'; shared?: string }
+  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean; shared?: string }
   | { kind: 'newProject'; hostedAgents?: { pubkey: string; name: string }[] }
   | { kind: 'newDM' }
   | { kind: 'canvas'; channelId: string }
@@ -370,6 +372,7 @@ class Hive {
     this.payload = null
     this.inboxSavedAt = null
     clearInbox(localStorage)
+    phone()?.needsYou('')
     this.usage = null
     this.usageOn = false
     this.agentTiles = null
@@ -445,6 +448,7 @@ class Hive {
       this.refused = false
       const viewingRootId = this.route.name === 'thread' ? this.route.rootId : null
       feedback.observeTriage(payload.threads, viewingRootId)
+      phone()?.needsYou(needsYouSnapshot(payload, Date.now()))
       void this.keepInbox(epoch, payload)
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
@@ -452,6 +456,7 @@ class Hive {
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
         this.refused = true
+        phone()?.needsYou('')
         trace.clear()
         this.forgetSavedInbox()
       } else void this.keepInbox(epoch, null)

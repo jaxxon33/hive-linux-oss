@@ -19,7 +19,7 @@ pub struct Paths {
 /// The app's private writable directory is `/data/data/<package>`, and the first
 /// NUL-separated token of `/proc/self/cmdline` is exactly that package name.
 /// Returns None on desktop (cmdline is a path without a dot, or unreadable).
-fn android_private_dir() -> Option<PathBuf> {
+pub(crate) fn android_private_dir() -> Option<PathBuf> {
     let cmdline = std::fs::read("/proc/self/cmdline").ok()?;
     let pkg = String::from_utf8_lossy(cmdline.split(|b| *b == 0).next()?).into_owned();
     if pkg.contains('.') && !pkg.contains('/') {
@@ -163,6 +163,19 @@ impl LocalState {
 
     pub fn draft(&self, key: &str) -> Draft {
         self.read(|s| s.drafts.get(key).cloned().unwrap_or_default())
+    }
+
+    /// The text of each signed, unconfirmed message under `prefix`, by the rest of its key.
+    pub fn pending_content(&self, prefix: &str) -> BTreeMap<String, String> {
+        self.read(|s| {
+            s.drafts
+                .iter()
+                .filter_map(|(key, draft)| {
+                    let rest = key.strip_prefix(prefix)?;
+                    Some((rest.to_string(), draft.pending.as_ref()?.content.clone()))
+                })
+                .collect()
+        })
     }
 
     pub fn put_draft(&self, key: &str, draft: Draft) -> Result<()> {

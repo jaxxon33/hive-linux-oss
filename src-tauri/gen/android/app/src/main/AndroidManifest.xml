@@ -4,6 +4,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Lets "Take Photo" find the camera app; without it Android says there is none. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
@@ -25,11 +32,20 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Another app opens a new thread: hive2://new-thread?channel=general&agent=... -->
+            <!-- Another app opens a new thread or a thread:
+                 hive2://new-thread?channel=general&agent=... and hive2://thread/<id> -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="hive2" android:host="new-thread" />
+                <data android:scheme="hive2" />
+                <data android:host="new-thread" />
+                <data android:host="thread" />
+            </intent-filter>
+            <!-- Share a link or text into a new thread. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
@@ -41,6 +57,19 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- "Needs you" on the home screen. -->
+        <receiver
+            android:name=".NeedsYouWidget"
+            android:exported="false"
+            android:label="@string/needs_you_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/needs_you_widget" />
+        </receiver>
 
         <!-- Settle / Snooze buttons on a notification. -->
         <receiver

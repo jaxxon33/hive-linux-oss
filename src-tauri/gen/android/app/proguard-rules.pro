@@ -12,6 +12,11 @@
 #   public *;
 #}
 
+# The page calls these by name.
+-keepclassmembers class au.net.x.hive2android.** {
+  @android.webkit.JavascriptInterface <methods>;
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable

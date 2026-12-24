@@ -15,6 +15,8 @@
   } from '../lib/reading'
   import { hive } from '../lib/store.svelte'
   import { feedback } from '../lib/feedback.svelte'
+  import { trackSend } from '../lib/phone'
+  import { toneFill } from '../lib/tone'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
@@ -55,12 +57,15 @@
   })
   let busy = $state(false)
   let acceptError = $state<string | null>(null)
+  /** Signed answers from an earlier visit that were never confirmed, by question id. */
+  let savedAnswers = $state<Record<string, string>>({})
   type QuickSelection = { event: ThreadEvent; text: string; summary: string; owner: string; channelId: string; rootId: string }
   let quickPending = $state.raw<QuickSelection | null>(null)
   let quickSending = $state(false)
   let quickDelivered = $state<Record<string, boolean>>({})
   let quickFailures = $state<Record<string, { selection: QuickSelection; message: string }>>({})
   let quickTimer: ReturnType<typeof setTimeout> | undefined
+  let quickNudge: ReturnType<typeof trackSend> | undefined
   // Picks per message, one list per question, until Send (or a single tap).
   let quickPicks = $state<Record<string, string[][]>>({})
 
@@ -76,6 +81,8 @@
   let jumpReloadTick = $state(0)
 
   const compact = $derived(width < 860)
+  // The same width as the phone layout in app.css.
+  const narrow = $derived(width <= 600)
 
   // Load the thread, and again whenever its newest event changes.
   $effect(() => {
@@ -153,7 +160,7 @@
     let alive=true
     const refresh=async()=>{if(document.hidden)return;try{const next=await api.reactions(rootId);if(alive){reactions=next;reactionError=null}}catch(e){if(alive)reactionError=errorMessage(e)}}
     void refresh(); const timer=setInterval(()=>void refresh(),15000)
-    const visible=()=>{if(document.hidden)undoQuickReply();else void refresh()};document.addEventListener('visibilitychange',visible)
+    const visible=()=>{if(document.hidden)undoQuickReply('left');else void refresh()};document.addEventListener('visibilitychange',visible)
     void hive.chatConfig().then((c) => (mediaHost = c?.mediaHost ?? null))
     return()=>{alive=false;clearInterval(timer);undoQuickReply();document.removeEventListener('visibilitychange',visible)}
   })
@@ -332,6 +339,15 @@
 
   onMount(() => { trace.record('visible', rootId) })
 
+  $effect(() => {
+    const channelId = thread?.channelId
+    void read
+    if (channelId) void loadSavedAnswers(channelId)
+  })
+  async function loadSavedAnswers(channelId: string) {
+    savedAnswers = (await api.pendingAnswers(channelId, rootId).catch(() => null)) ?? {}
+  }
+
   function checkThread(target: string) {
     if (!trace.allows(target, hive.screenRoot, 'submit')) {
       throw new Error('The thread changed. Reopen the original thread.')
@@ -360,6 +376,8 @@
     if (!recipient) throw new Error('Cannot identify the agent to notify.')
     feedback.play('choiceTap')
     const proposal = decision === 'approved' ? (card.approval?.routine ?? null) : null
+    const nudge = trackSend('approval', thread.rootId)
+    nudge.sending()
     try {
       checkThread(thread.rootId)
       if (proposal) {
@@ -370,9 +388,11 @@
         const outcome = await api.sendMessage(thread.channelId, thread.rootId, approvalReply(card.agent, decision, action, note), [recipient], last.id)
         feedback.noteLocalSend(thread.rootId, outcome.eventId)
       }
+      nudge.ended()
       trace.record('sent', rootId)
       feedback.play('sent')
     } catch (e) {
+      nudge.failed()
       feedback.play('failed')
       throw e
     }
@@ -410,24 +430,30 @@
     if (quickPending || quickSending) return
     trace.record('reply', selection.rootId, hive.screenRoot)
     quickPending = selection
+    const nudge = trackSend('choice', selection.rootId)
+    quickNudge = nudge
     quickTimer = setTimeout(() => {
       quickPending = null
       quickTimer = undefined
-      void sendQuickReply(selection)
+      void sendQuickReply(selection, nudge)
     }, 2000)
   }
 
-  function undoQuickReply(userInitiated = false) {
-    const hadPending = quickPending !== null
+  /** `tapped`: the owner pressed Undo. `left`: the app went to the background. */
+  function undoQuickReply(why?: 'tapped' | 'left') {
+    if (!quickPending) return
     clearTimeout(quickTimer)
     quickTimer = undefined
     quickPending = null
-    if (userInitiated && hadPending) feedback.play('undo')
+    if (why === 'left') quickNudge?.left()
+    else quickNudge?.ended()
+    if (why === 'tapped') feedback.play('undo')
   }
 
-  async function sendQuickReply(selection: QuickSelection) {
+  async function sendQuickReply(selection: QuickSelection, nudge: ReturnType<typeof trackSend>) {
     const { event, owner, channelId } = selection
-    if (!event.pubkey || rootId !== selection.rootId || thread?.channelId !== channelId) return
+    if (!event.pubkey || rootId !== selection.rootId || thread?.channelId !== channelId) return nudge.ended()
+    nudge.sending()
     quickSending = true
     delete quickFailures[event.id]
     try {
@@ -444,11 +470,14 @@
         feedback.noteLocalSend(selection.rootId, outcome.eventId)
         feedback.play('sent')
       }
+      nudge.ended()
       quickDelivered[event.id] = true
       await hive.refresh()
     } catch (error) {
+      nudge.failed()
       quickFailures[event.id] = { selection, message: errorMessage(error) }
       feedback.play('failed')
+      await loadSavedAnswers(channelId)
     } finally {
       quickSending = false
     }
@@ -497,10 +526,22 @@
 </script>
 
 <div class="screen" bind:clientWidth={width}>
-  <div class="row">
-    <button class="btn" onclick={() => hive.back()}>← Back</button>
-    {#if thread}<button class="btn" onclick={()=>hive.modal={kind:'canvas',channelId:thread.channelId}}>Canvas</button>{/if}
-    {#if thread}<h1 class="title">{channelTitle(thread)}</h1>{/if}
+  <!-- On a phone the header names the thread, in the colour of its state, and leaves the action bar to buttons. -->
+  <div class="row" class:thread-bar={narrow} style={narrow && thread ? `--tone:${toneFill(hive.threadTone(thread))}` : undefined}>
+    <button class="btn" onclick={() => hive.back()}>← <span class="wide-only">Back</span></button>
+    {#if narrow && thread}
+      <div class="thread-head">
+        <h1 class="subject" data-testid="thread-subject">{thread.title ?? thread.rootSnippet}</h1>
+        <div class="muted small" data-testid="thread-state"><span class="dot" style="background:var(--tone)"></span>{channelTitle(thread)} · {threadStatusLine(thread)}</div>
+      </div>
+    {/if}
+    {#if thread}
+      <button class="btn" onclick={()=>hive.modal={kind:'canvas',channelId:thread.channelId}}>
+        <span class="wide-only">Canvas</span>
+        <svg class="narrow-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6v18h12V7z M14 3v4h4 M9 12h6 M9 16h6" /></svg>
+      </button>
+    {/if}
+    {#if thread && !narrow}<h1 class="title">{channelTitle(thread)}</h1>{/if}
     <span class="keys"><kbd>n</kbd> next · <kbd>e</kbd> settle · <kbd>s</kbd> snooze · <kbd>r</kbd> reply · <kbd>Esc</kbd> back</span>
     <button class="btn icon" aria-label="Search this thread" data-testid="thread-search" onclick={() => (hive.modal = { kind: 'search', rootId })}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -509,7 +550,7 @@
   {#if quickPending}
     <div class="row" role="status" data-testid="quick-reply-pending">
       <span>Sending {quickPending.summary} to {quickPending.event.label}…</span>
-      <button class="btn" onclick={() => undoQuickReply(true)}>Undo</button>
+      <button class="btn" onclick={() => undoQuickReply('tapped')}>Undo</button>
     </div>
   {/if}
 
@@ -535,6 +576,11 @@
                 <button class="btn" disabled={!!quickPending || quickSending}
                   onclick={() => scheduleQuickReply(quickFailures[event.id].selection)}>Retry {quickFailures[event.id].selection.summary}</button>
                 <button class="btn" disabled={!!quickPending || quickSending} onclick={() => delete quickFailures[event.id]}>Choose again</button>
+              </div>
+            {:else if savedAnswers[event.id]}
+              <div class="buttons">
+                <button class="btn" data-testid="retry-saved-answer" disabled={!!quickPending || quickSending} title={savedAnswers[event.id]}
+                  onclick={() => thread && scheduleQuickReply({ event, text: savedAnswers[event.id], summary: 'your answer', owner, channelId: thread.channelId, rootId })}>Retry sending your answer</button>
               </div>
             {:else}
               {@const questions = eventChoices(event)}
@@ -577,8 +623,10 @@
 
     {#if thread}
       <div class="actions">
-        <h2 class="subject" data-testid="thread-subject">{thread.title ?? thread.rootSnippet}</h2>
-        <div class="muted small">{threadStatusLine(thread)}</div>
+        {#if !narrow}
+          <h2 class="subject" data-testid="thread-subject">{thread.title ?? thread.rootSnippet}</h2>
+          <div class="muted small">{threadStatusLine(thread)}</div>
+        {/if}
 
         {#if thread.proposal && !thread.proposal.stale}
           <div class="small muted">Fizz suggests {thread.proposal.verdict}: {thread.proposal.reason}</div>

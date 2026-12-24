@@ -115,6 +115,11 @@ label.field { display: grid; gap: 4px; }
 .home { overflow-y: auto; }
 .home > * { flex-shrink: 0; }
 
+/* Words on a wide screen, an icon on a phone. The words stay for screen readers. */
+.narrow-only { display: none; }
+.destination { font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; flex: none; }
+.home-top { display: grid; gap: 12px; }
+
 /* attention colours as text (thread cards, project dots) */
 .tone-fresh { color: var(--red-ink); }
 .tone-done { color: var(--green-ink); }
@@ -249,7 +254,35 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
   .snooze-menu button { padding: 12px 14px; }
   .actions .tiles > * { flex: none; }
   .keys { display: none; }
+  .home-top { gap: 8px; }
+  /* The thread header runs to the screen's edges in the colour of the thread's state. */
+  .thread-bar { flex-wrap: nowrap; gap: 8px; margin: -10px -10px 0; padding: 10px; background: linear-gradient(color-mix(in srgb, var(--tone, transparent) 30%, transparent), transparent); }
+  .thread-bar .btn { flex: none; }
+  .thread-head { flex: 1; min-width: 0; }
+  .thread-head .subject { font-size: 16px; -webkit-line-clamp: 2; }
+  .thread-head .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings { gap: 18px; }
   .pair-code { font-size: 34px; letter-spacing: 3px; }
   .message { padding: 10px 12px; }
+}
+
+@media (max-width: 600px) {
+  .wide-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .narrow-only { display: block; }
+}
+
+/* An Android phone on its side: one thin line of controls, so a thread card still fits. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-android] .wide-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :root[data-android] .narrow-only { display: block; }
+  :root[data-android] .home-top { display: flex; align-items: center; gap: 8px; }
+  :root[data-android] .home-top > .row { display: contents; }
+  :root[data-android] .home-top .counts { flex: 1; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; order: 1; }
+  :root[data-android] .home-top .count { flex: none; padding: 4px 8px; font-size: 12px; }
+  :root[data-android] .home-top .count b { font-size: 14px; }
+  :root[data-android] .home-top .spacer { display: none; }
+  :root[data-android] .home-top .spacer ~ .btn { order: 2; }
+  :root[data-android] .home-top .title { font-size: 18px; white-space: nowrap; }
+  :root[data-android] .home-top .btn { flex: none; padding: 6px 10px; }
+  :root[data-android] .home > .telemetry { display: none; }
 }

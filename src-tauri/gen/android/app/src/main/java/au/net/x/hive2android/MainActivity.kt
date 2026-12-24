@@ -22,7 +22,7 @@ class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
 
   private var webView: WebView? = null
-  /** The page function (and its arguments) a notification or link asked for, until the web app takes it. */
+  /** The page function (and its arguments) a notification, link or share asked for, until the web app takes it. */
   private var pendingOpen: Pair<String, String>? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,19 +42,28 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     setUpNotifications()
-    takeOpenRequest(intent)
+    // Reopening Hive from Recents repeats the old intent, which must not start another thread.
+    val old = savedInstanceState != null || (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (!old) takeOpenRequest(intent)
   }
 
   override fun onResume() {
     super.onResume()
     HiveFeedback.setForeground(true)
+    SendNudge.resumed(this)
   }
 
   override fun onPause() {
     HiveFeedback.setForeground(false)
+    SendNudge.paused()
     // Pairing happens inside the page, so register by the time the app is left.
     registerForPush()
     super.onPause()
+  }
+
+  override fun onStop() {
+    SendNudge.stopped(this)
+    super.onStop()
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -84,15 +93,22 @@ class MainActivity : TauriActivity() {
   private fun takeOpenRequest(intent: Intent?) {
     val root = intent?.getStringExtra(HivePush.EXTRA_ROOT)
     val link = intent?.data?.takeIf { it.scheme == "hive2" }
-    if (root != null) {
-      val channel = intent.getStringExtra(HivePush.EXTRA_CHANNEL)?.let { JSONObject.quote(it) } ?: "null"
-      pendingOpen = "__hiveOpenThread" to "${JSONObject.quote(root)},$channel"
-      intent.removeExtra(HivePush.EXTRA_ROOT)
-    } else if (link != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-      // Reopening Hive from Recents repeats the old link, which must not start another thread.
-      pendingOpen = "__hiveNewThread" to JSONObject.quote(link.toString())
-      intent.data = null
-    } else return
+    val shared = if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+    val linkedRoot = link?.takeIf { it.host == "thread" }?.path?.drop(1)?.takeIf { it.matches(Regex("[0-9a-fA-F]{1,128}")) }
+    pendingOpen = when {
+      root != null -> {
+        val channel = intent.getStringExtra(HivePush.EXTRA_CHANNEL)?.let { JSONObject.quote(it) } ?: "null"
+        "__hiveOpenThread" to "${JSONObject.quote(root)},$channel"
+      }
+      linkedRoot != null -> "__hiveOpenThread" to "${JSONObject.quote(linkedRoot)},null"
+      link != null -> "__hiveNewThread" to JSONObject.quote(link.toString())
+      shared != null -> {
+        val subject = intent?.getStringExtra(Intent.EXTRA_SUBJECT)?.let { JSONObject.quote(it) } ?: "null"
+        "__hiveShare" to "${JSONObject.quote(shared)},$subject"
+      }
+      else -> return
+    }
+    intent?.removeExtra(HivePush.EXTRA_ROOT)
     deliverOpen(0)
   }
 
@@ -120,6 +136,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     webView.addJavascriptInterface(HiveFeedback(applicationContext), "__hiveFeedback")
+    SendNudge.reset()
+    webView.addJavascriptInterface(HivePhone(this), "__hivePhone")
     val callback = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         webView.evaluateJavascript("window.__hiveBack ? window.__hiveBack() : false") { handled ->

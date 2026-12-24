@@ -203,6 +203,18 @@ describe('messages', () => {
     await expect(send()).rejects.toMatchObject({ kind: 'auth_rejected' })
     expect((await draft()).pending).toBeTruthy()
   })
+
+  it('lists an answer whose receipt was lost until it is sent', async () => {
+    const requestId = '7'.repeat(64)
+    const answers = () => invoke('pending_answers', { channelId: CHANNEL, rootId: ROOT })
+    expect(await answers()).toEqual({})
+    relay.lose = true
+    await expect(send({ content: 'Yes', requestId })).rejects.toMatchObject({ kind: 'network' })
+    expect(await answers()).toEqual({ [requestId]: 'Yes' })
+    await send({ content: 'Yes', requestId })
+    expect(await answers()).toEqual({})
+    expect(relay.events).toHaveLength(1)
+  })
 })
 
 describe('signing extension', () => {

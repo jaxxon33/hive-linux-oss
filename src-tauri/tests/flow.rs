@@ -704,6 +704,35 @@ async fn lost_receipt_keeps_the_draft_and_a_retry_resends_the_same_event() {
     assert_eq!(h.core.draft_get(CHANNEL, Some(ROOT)), Draft::default());
 }
 
+#[tokio::test]
+async fn an_answer_whose_receipt_was_lost_is_listed_until_it_is_sent() {
+    let h = harness().await;
+    let answers = || h.core.pending_answers(CHANNEL, ROOT);
+    // An unsent reply in the thread is a draft, not an answer.
+    h.core
+        .draft_save(CHANNEL, Some(ROOT), "typing".into(), recipients())
+        .unwrap();
+    assert!(answers().is_empty());
+    let request = "c".repeat(64);
+    h.mock.lock().unwrap().lose_next_receipt = true;
+    assert!(h
+        .core
+        .send_message(CHANNEL, Some(ROOT), "Yes", &recipients(), Some(&request))
+        .await
+        .is_err());
+    assert_eq!(
+        answers(),
+        std::collections::BTreeMap::from([(request.clone(), "Yes".to_string())])
+    );
+    assert!(h.core.pending_answers(CHANNEL, &"d".repeat(64)).is_empty());
+    h.core
+        .send_message(CHANNEL, Some(ROOT), "Yes", &recipients(), Some(&request))
+        .await
+        .unwrap();
+    assert!(answers().is_empty());
+    assert_eq!(h.mock.lock().unwrap().events.len(), 1, "sent once");
+}
+
 fn store_old_pending(h: &Harness, age_secs: u64) -> Event {
     let tags = vec![
         vec!["h".to_string(), CHANNEL.to_string()],

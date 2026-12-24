@@ -307,6 +307,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   draft_get: publishing.draftGet,
   draft_save: publishing.draftSave,
   draft_clear_pending: publishing.draftClearPending,
+  pending_answers: publishing.pendingAnswers,
   attachment_check_identity: publishing.attachmentCheckIdentity,
   attachment_upload: publishing.attachmentUpload,
   attachment_remove: publishing.attachmentRemove,
