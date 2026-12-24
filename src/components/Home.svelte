@@ -1,6 +1,7 @@
 <script lang="ts">
   import { relative } from '../lib/dates'
   import { hive } from '../lib/store.svelte'
+  import { android } from '../lib/platform'
   import type { HiveFilter } from '../lib/triage'
   import Carousel from './Carousel.svelte'
   import Telemetry from './Telemetry.svelte'
@@ -26,10 +27,18 @@
 </script>
 
 <div class="screen home">
+  <div class="home-top">
   <div class="row">
     <h1 class="title">Hive 2</h1>
-    <button class="btn" data-testid="jobs-open" onclick={() => hive.go({ name: 'jobs' })}>Jobs</button>
-    <button class="btn" onclick={() => (hive.modal = { kind: 'newThread' })}>New Thread</button>
+    <button class="btn" data-testid="jobs-open" onclick={() => hive.go({ name: 'jobs' })}>
+      <span class="wide-only">Jobs</span>
+      <svg class="narrow-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+    </button>
+    <!-- A saved inbox may list projects that have changed, and nothing can be sent until the server answers. -->
+    <button class="btn" onclick={() => (hive.modal = { kind: 'newThread' })} disabled={android && hive.inboxSavedAt !== null}>
+      <span class="wide-only">New Thread</span>
+      <svg class="narrow-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
     <span class="spacer"></span>
     <button class="btn" onclick={next} disabled={!hive.next(null)}>Next</button>
     <button class="btn icon" aria-label="Search" data-testid="hive-search" onclick={() => (hive.modal = { kind: 'search', rootId: null })}>
@@ -49,6 +58,7 @@
       {/each}
     </div>
   {/if}
+  </div>
 
   <Telemetry />
 

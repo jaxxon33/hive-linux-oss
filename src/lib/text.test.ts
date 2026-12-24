@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendMention, blocks, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, extractImages, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, withMentions } from './text'
+import { appendMention, blocks, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, extractImages, hasMessageContent, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, withMentions } from './text'
 
 const SHA = 'a'.repeat(64)
 const SHA2 = 'b'.repeat(64)
@@ -154,4 +154,10 @@ describe('composeQuickPrompt', () => {
     expect(composeQuickPrompt('@Ada\n', ['Ada'], continuePrompt)).toBe('@Ada\ncontinue.')
     expect(composeQuickPrompt('@Ada continue.', ['Ada'], continuePrompt)).toBe('@Ada continue.')
   })
+})
+
+it('a draft that only names its recipients has nothing to keep', () => {
+  expect(hasMessageContent('@Bee @Bee Two ', ['Bee', 'Bee Two'])).toBe(false)
+  expect(hasMessageContent('@Bee @Bee Two go', ['Bee', 'Bee Two'])).toBe(true)
+  expect(hasMessageContent('@Someone', ['Bee'])).toBe(true)
 })

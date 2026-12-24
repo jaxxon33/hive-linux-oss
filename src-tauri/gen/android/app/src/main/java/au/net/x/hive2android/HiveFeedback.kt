@@ -44,6 +44,8 @@ class HiveFeedback(private val appContext: Context) {
       inForeground = active
     }
 
+    fun isForeground(): Boolean = inForeground
+
     /** Mute FCM notification sound while Hive is on screen and in-app chimes are enabled. */
     fun shouldMuteForegroundPush(): Boolean = inForeground && soundsEnabled
 

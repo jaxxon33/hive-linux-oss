@@ -22,8 +22,10 @@ class HiveActionReceiver : BroadcastReceiver() {
           HivePush.ACTION_SNOOZE -> HivePush.snoozeHour(context, root) to "snooze"
           else -> return@thread
         }
-        if (ok) NotificationManagerCompat.from(context).cancel(root, 1)
-        else HivePush.showFailure(context, root, what)
+        if (ok) {
+          NotificationManagerCompat.from(context).cancel(root, 1)
+          NeedsYouWidget.refresh(context)
+        } else HivePush.showFailure(context, root, what)
       } finally {
         pending.finish()
       }

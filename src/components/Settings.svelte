@@ -6,14 +6,19 @@
   import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
-  import { web } from '../lib/platform'
+  import { android, web } from '../lib/platform'
+  import { notificationState, notificationText, phone } from '../lib/phone'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
   import { APPEARANCES, theme } from '../lib/theme.svelte'
   import { feedback } from '../lib/feedback.svelte'
 
-  // The Android build keeps the key with the Android Keystore, not the Secret Service.
-  const android = !web && /Android/.test(navigator.userAgent)
+  // Android's own setting can change while its settings screen is in front.
+  let notifications = $state(notificationState())
+  function setNotifications(on: boolean) {
+    phone()?.setNotifications(on)
+    notifications = notificationState()
+  }
 
   // ---- server ----
   let serverInput = $state(hive.server ?? '')
@@ -291,6 +296,8 @@
   </section>
 {/snippet}
 
+<svelte:document onvisibilitychange={() => (notifications = notificationState())} />
+
 <div class="screen">
   <div class="row">
     <button class="btn" onclick={() => hive.back()} disabled={!hive.hasServer}>← Back</button>
@@ -370,6 +377,20 @@
           {/if}
         </div>
       </section>
+
+      {#if notifications}
+        <section>
+          <h2>Notifications</h2>
+          <div class="row">
+            <button class="tile" aria-pressed={notifications.on} data-testid="toggle-notifications"
+              onclick={() => setNotifications(!notifications?.on)}>Notifications: {notifications.on ? 'On' : 'Off'}</button>
+            {#if notifications.on && !notifications.allowed}
+              <button class="btn" onclick={() => phone()?.openNotificationSettings()}>Open phone settings</button>
+            {/if}
+          </div>
+          <div class="small muted" data-testid="notification-status">{notificationText(notifications)}</div>
+        </section>
+      {/if}
 
       {#if hive.hasServer && hive.usageOn}
         <section>

@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,6 +27,7 @@ import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.concurrent.thread
 
 /**
  * Phone notifications (FCM). hive-api sends data-only messages with no
@@ -93,34 +95,69 @@ object HivePush {
   }
 
   /** POST JSON to hive-api with the device token. Returns the HTTP status, or null when unpaired or offline. */
-  private fun post(context: Context, path: String, body: JSONObject, triage: Boolean = false): Int? {
+  private fun post(context: Context, path: String, body: JSONObject, triage: Boolean = false): Int? =
+    call(context, path, body, triage)?.first
+
+  /** The inbox: HTTP status and body, or null when unpaired or offline. */
+  fun triage(context: Context): Pair<Int, String>? = call(context, "/api/triage?view=compact", null, false)
+
+  private fun call(context: Context, path: String, body: JSONObject?, triage: Boolean): Pair<Int, String>? {
     val server = serverUrl(context) ?: return null
     val token = deviceToken(context, server) ?: return null
     return try {
       val conn = URL(server + path).openConnection() as HttpURLConnection
-      conn.requestMethod = "POST"
+      conn.requestMethod = if (body == null) "GET" else "POST"
       conn.instanceFollowRedirects = false
       conn.connectTimeout = 15000
       conn.readTimeout = 15000
-      conn.doOutput = true
       conn.setRequestProperty("Authorization", "Device $token")
-      conn.setRequestProperty("Content-Type", "application/json")
       if (triage) conn.setRequestProperty("x-buzz-triage", "1")
-      conn.outputStream.use { it.write(body.toString().toByteArray()) }
+      if (body != null) {
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+      }
       val status = conn.responseCode
       if (status !in 200..299) Log.w(TAG, "$path: HTTP $status")
+      val reply = if (body == null && status == 200) conn.inputStream.use { it.readBytes().decodeToString() } else ""
       conn.disconnect()
-      status
+      status to reply
     } catch (e: Exception) {
       Log.w(TAG, "$path: $e")
       null
     }
   }
 
+  // ---- the Notifications switch in Settings ----
+
+  private const val PREF_ON = "notifications"
+  /** hive-api may still hold this phone's token. True until it confirms otherwise. */
+  private const val PREF_KNOWN = "registered"
+  private fun prefs(context: Context) = context.getSharedPreferences("hive-phone", Context.MODE_PRIVATE)
+
+  /** On unless turned off in Hive's Settings. */
+  fun isOn(context: Context): Boolean = prefs(context).getBoolean(PREF_ON, true)
+
+  /** Android itself lets Hive notify. */
+  fun isAllowed(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+  fun setOn(context: Context, on: Boolean) {
+    prefs(context).edit().putBoolean(PREF_ON, on).apply()
+    FirebaseMessaging.getInstance().token
+      .addOnSuccessListener { token -> thread { register(context, token) } }
+      .addOnFailureListener { e -> Log.w(TAG, "no FCM token: $e") }
+  }
+
+  /** The thread on screen, whose replies the owner is already reading. */
+  @Volatile private var viewing: String? = null
+  fun setViewing(rootId: String?) {
+    viewing = rootId
+  }
+
   /** The pairing and FCM token hive-api last accepted, so it is told again only when either changes. */
   @Volatile private var registered: String? = null
 
-  /** Tell hive-api where to send this phone's notifications. Blocking; call off the main thread. */
+  /** Tell hive-api where to send this phone's notifications, or to stop. Blocking; call off the main thread. */
   @Synchronized
   fun register(context: Context, fcmToken: String) {
     val server = serverUrl(context)
@@ -130,12 +167,22 @@ object HivePush {
       Log.i(TAG, "register: skipped (not paired)")
       return
     }
+    if (!isOn(context)) {
+      registered = null
+      if (!prefs(context).getBoolean(PREF_KNOWN, true)) return
+      val status = post(context, "/api/push/unregister", JSONObject().put("token", fcmToken))
+      // Offline: asked again on the next start; show() keeps quiet meanwhile.
+      if (status in 200..299) prefs(context).edit().putBoolean(PREF_KNOWN, false).apply()
+      Log.i(TAG, "unregister: ${status ?: "offline"}")
+      return
+    }
     val key = "$server $pairing $fcmToken"
     if (key == registered) return
     val body = JSONObject()
       .put("token", fcmToken)
       .put("environment", "fcm")
       .put("deviceName", "Hive 2 (${Build.MODEL})")
+    prefs(context).edit().putBoolean(PREF_KNOWN, true).apply()
     val status = post(context, "/api/push/register", body)
     if (status in 200..299) registered = key
     Log.i(TAG, "register: ${status ?: "offline"}")
@@ -182,9 +229,16 @@ object HivePush {
     }
   }
 
-  private fun canNotify(context: Context) =
+  private fun canNotify(context: Context) = isOn(context) && (
     Build.VERSION.SDK_INT < 33 ||
-      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+  /** Opens Hive on a thread, or just Hive when there is none. */
+  fun openThread(context: Context, rootId: String?, channelId: String?): PendingIntent =
+    openIntent(context, buildMap {
+      rootId?.let { put("rootId", it) }
+      channelId?.ifEmpty { null }?.let { put("channelId", it) }
+    })
 
   private fun openIntent(context: Context, data: Map<String, String>): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
@@ -213,6 +267,7 @@ object HivePush {
     ensureChannel(context)
     val root = data["rootId"]
     val done = isDoneSound(data)
+    val reading = root != null && root == viewing && HiveFeedback.isForeground()
     val channelId = if (done) CHANNEL_DONE_ID else CHANNEL_ID
     val soundRes = if (done) R.raw.hive_done else R.raw.hive_needs_you
     val builder = NotificationCompat.Builder(context, channelId)
@@ -223,7 +278,7 @@ object HivePush {
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setSound(rawSoundUri(context, soundRes))
       .setAutoCancel(true)
-      .setSilent(HiveFeedback.shouldMuteForegroundPush())
+      .setSilent(reading || HiveFeedback.shouldMuteForegroundPush())
       .setContentIntent(openIntent(context, data))
     data["badge"]?.toIntOrNull()?.let { builder.setNumber(it) }
     if (data["kind"] == "thread" && root != null && data["lastId"] != null && data["lastAt"] != null) {
@@ -236,6 +291,29 @@ object HivePush {
       Log.w(TAG, "notify: $e")
     }
   }
+
+  private const val NUDGE_TAG = "send-nudge"
+
+  /** "Message not sent", after leaving Hive too soon. One at a time; a later one replaces it quietly. */
+  fun showNudge(context: Context, nudge: Nudge) {
+    if (!canNotify(context)) return
+    ensureChannel(context)
+    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_stat_hive)
+      .setContentTitle(nudge.title)
+      .setContentText(nudge.body)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(true)
+      .setContentIntent(openThread(context, nudge.rootId, null))
+    try {
+      NotificationManagerCompat.from(context).notify(NUDGE_TAG, 1, builder.build())
+    } catch (e: SecurityException) {
+      Log.w(TAG, "notify: $e")
+    }
+  }
+
+  fun clearNudge(context: Context) = NotificationManagerCompat.from(context).cancel(NUDGE_TAG, 1)
 
   /** After a button failed: say so and keep a way into the thread. */
   fun showFailure(context: Context, rootId: String, what: String) {

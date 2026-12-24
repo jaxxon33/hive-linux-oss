@@ -7,8 +7,10 @@
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
-  import { appendMention, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, sniffImageType, type ComposerQuickPrompt } from '../lib/text'
+  import { appendMention, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, hasMessageContent, sniffImageType, type ComposerQuickPrompt } from '../lib/text'
+  import { withShared } from '../lib/shared-text'
   import { pastedFiles } from '../lib/paste'
+  import { phone, trackSend } from '../lib/phone'
   import type { Attachment, Member } from '../lib/types'
   import Modal from './Modal.svelte'
   import AgentTile from './AgentTile.svelte'
@@ -20,7 +22,8 @@
     rootId,
     initialRecipient,
     isDm = false,
-  }: { channelId: string; rootId: string | null; initialRecipient?: string; isDm?: boolean } = $props()
+    shared,
+  }: { channelId: string; rootId: string | null; initialRecipient?: string; isDm?: boolean; shared?: string } = $props()
 
   const LIMIT = 32_000
 
@@ -41,6 +44,7 @@
   }
   let uploading = $state(false)
   let filePicker: HTMLInputElement | undefined = $state()
+  let camera: HTMLInputElement | undefined = $state()
   let text = $state('')
   let recipients = $state<string[]>([])
   let members = $state<Member[]>([])
@@ -93,6 +97,13 @@
     await send()
   }
   const title = $derived(rootId ? 'Reply' : 'New Thread')
+  /** Where the message goes, in words, so a reply is never sent to the wrong thread (like the iPhone app). */
+  const destination = $derived.by(() => {
+    const project = hive.titleOf(channelId)
+    if (!rootId) return `New thread in ${project}`
+    const thread = hive.threadById(rootId)
+    return `Replying in ${project}${thread ? ` · ${thread.title ?? thread.rootSnippet}` : ''}`
+  })
 
   onMount(async () => {
     if (rootId) trace.record('reply', rootId, hive.screenRoot)
@@ -123,13 +134,33 @@
       if (isDm && recipients.length === 0) {
         recipients = members.map((m) => m.pubkey)
       }
+      if (shared) {
+        text = withShared(text, shared)
+        scheduleSave()
+      }
+    } else if (shared) {
+      error = 'The message below is still waiting to be sent. Send it first, then share again.'
     }
   })
 
+  // Closing the dialog clears the props, and the last words typed still need saving then.
+  // svelte-ignore state_referenced_locally
+  const [draftChannel, draftRoot] = [channelId, rootId]
+
+  function saveNow() {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    // Opening a reply and closing it again leaves no draft of just "@Name".
+    const worth = attachments.length > 0 || hasMessageContent(text, selectedMemberTitles)
+    void api.draftSave(draftChannel, draftRoot, worth ? text : '', worth ? recipients : []).catch(() => {})
+  }
   function scheduleSave() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => void api.draftSave(channelId, rootId, text, recipients).catch(() => {}), 250)
+    saveTimer = setTimeout(saveNow, 250)
   }
+  onDestroy(() => {
+    if (saveTimer !== undefined) saveNow()
+  })
 
   function toggle(m: Member) {
     if (busy || pending || uploading) return
@@ -172,19 +203,24 @@
     error = null
     errorKind = null
     clearTimeout(saveTimer)
+    saveTimer = undefined
     const opened = hive.modal
     // Closing the dialog clears these props, so keep them for afterwards.
     const target = rootId
     const channel = channelId
+    const nudge = trackSend('reply', target)
+    nudge.sending()
     try {
       const matched = target === null || trace.allows(target, hive.screenRoot, 'send')
       if (!pending) await api.draftSave(channel, target, text, recipients)
       // Navigation (including a push) can replace the thread while saving the draft.
       if (target !== null && (!matched || !trace.allows(target, hive.screenRoot, 'submit') || hive.modal !== opened)) {
         error = 'The thread changed. Reopen your draft in the original thread.'
+        nudge.failed()
         return
       }
       const outcome = await api.sendMessage(channel, target, text, recipients)
+      nudge.ended()
       if (target) trace.record('sent', target)
       recordRecipients(recipients)
       feedback.noteLocalSend(target ?? outcome.eventId, outcome.eventId)
@@ -192,6 +228,7 @@
       if (hive.modal === opened) hive.modal = null
       void hive.refreshAfterSend(target ?? outcome.eventId, outcome.eventId)
     } catch (e) {
+      nudge.failed()
       error = errorMessage(e)
       feedback.play('failed')
       errorKind = e instanceof ApiError ? e.kind : null
@@ -210,10 +247,10 @@
     void send()
   }
 
-  async function chooseAttachments() {
+  async function chooseAttachments(picker = filePicker) {
     if (busy || pending || uploading) return
     uploading = true; error = null
-    try { await api.attachmentCheckIdentity(); filePicker?.click() }
+    try { await api.attachmentCheckIdentity(); picker?.click() }
     catch (e) { error = errorMessage(e); errorKind = e instanceof ApiError ? e.kind : null }
     uploading = false
   }
@@ -248,6 +285,7 @@
     uploading = true
     error = null
     clearTimeout(saveTimer)
+    saveTimer = undefined
     try {
       await api.draftSave(channelId, rootId, text, recipients)
       if (files.length + attachments.length > 8) throw new Error('Choose up to eight attachments.')
@@ -310,6 +348,7 @@
       {pending ? 'Retry Send' : 'Send'}
     </button>
   {/snippet}
+  <div class="destination" data-testid="composer-destination">{destination}</div>
   <textarea
     bind:this={field}
     bind:value={text}
@@ -322,7 +361,13 @@
     placeholder={rootId ? 'Reply in this thread…' : 'Start a new thread…'}
   ></textarea>
   <input type="file" multiple bind:this={filePicker} onchange={attach} style="display:none" aria-label="Choose photos or files" />
-  <button class="btn" onclick={chooseAttachments} disabled={busy || pending || uploading || attachments.length >= 8}>Add Photos or Files</button>
+  <input type="file" accept="image/*" capture="environment" bind:this={camera} onchange={attach} style="display:none" aria-label="Take a photo" />
+  <div class="row">
+    <button class="btn" onclick={() => chooseAttachments()} disabled={busy || pending || uploading || attachments.length >= 8}>Add Photos or Files</button>
+    {#if phone()}
+      <button class="btn" data-testid="take-photo" onclick={() => chooseAttachments(camera)} disabled={busy || pending || uploading || attachments.length >= 8}>Take Photo</button>
+    {/if}
+  </div>
   <div class="small muted">Up to eight attachments, 50 MB each. Images can also be pasted.</div>
   {#each attachments as attachment, index}
     <div class="card row">

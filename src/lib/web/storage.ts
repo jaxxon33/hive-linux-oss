@@ -25,6 +25,8 @@ function slot<T>(name: string) {
       }
     },
     clear: (key: string) => localStorage.removeItem(id(key)),
+    /** What follows `prefix` in each saved key. */
+    keys: (prefix: string) => Object.keys(localStorage).filter(k => k.startsWith(id(prefix))).map(k => k.slice(id(prefix).length)),
     clearAll(prefix: string) {
       for (const key of Object.keys(localStorage)) if (key.startsWith(id(prefix))) localStorage.removeItem(key)
     },
@@ -42,6 +44,13 @@ export const drafts = {
   set(key: string, draft: StoredDraft) {
     if (draft.text || draft.recipients.length || draft.attachments.length || draft.pending) stored.set(key, draft)
     else stored.clear(key)
+  },
+  /** The text of each unconfirmed message under `prefix`, by the rest of its key. */
+  pendingFor(prefix: string): Record<string, string> {
+    return Object.fromEntries(stored.keys(prefix).flatMap(rest => {
+      const pending = stored.get(prefix + rest)?.pending
+      return pending ? [[rest, pending.content]] : []
+    }))
   },
 }
 export const actions = slot<SignedEvent>('action')

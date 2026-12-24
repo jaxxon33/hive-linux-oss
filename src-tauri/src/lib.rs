@@ -152,6 +152,7 @@ pub fn run() {
             commands::draft_get,
             commands::draft_save,
             commands::draft_clear_pending,
+            commands::pending_answers,
             commands::send_message,
             commands::project_draft_get,
             commands::project_draft_update,

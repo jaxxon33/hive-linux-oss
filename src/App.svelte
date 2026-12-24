@@ -26,6 +26,8 @@
   import { api } from './lib/api'
   import { linkedChannel, linkedMember, parseNewThreadLink } from './lib/new-thread-link'
   import { web } from './lib/platform'
+  import { sharedText } from './lib/shared-text'
+  import { phone } from './lib/phone'
   import { followHistory, linkedThread } from './lib/web/history'
 
   let ready = $state(false)
@@ -41,6 +43,7 @@
     ready = true
     ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
     ;(window as unknown as { __hiveNewThread?: typeof openNewThreadLink }).__hiveNewThread = openNewThreadLink
+    ;(window as unknown as { __hiveShare?: typeof share }).__hiveShare = share
   })
 
   function typing(target: EventTarget | null): boolean {
@@ -107,6 +110,21 @@
     hive.modal = { kind: 'composer', channelId, rootId: null, recipient: linkedMember(agent, members, agents) ?? undefined }
   }
 
+  /** Text another Android app shared. Waits for the live inbox, which says which projects there are. */
+  let shared = $state<string | null>(null)
+
+  // MainActivity.kt calls this for "Share to Hive".
+  function share(text: string, subject: string | null): boolean {
+    shared = sharedText(text, subject) || null
+    return true
+  }
+
+  $effect(() => {
+    if (!shared || !hive.payload || hive.inboxSavedAt !== null || hive.switching || hive.modalBusy) return
+    hive.modal = { kind: 'newThread', shared }
+    shared = null
+  })
+
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
   function onkeydown(e: KeyboardEvent) {
     // Ctrl+Z undoes the last settle/snooze while its toast shows.
@@ -162,7 +180,10 @@
 
   const route = $derived(hive.route)
   const modal = $derived(hive.modal)
-  $effect(() => { trace.record('route', hive.screenRoot) })
+  $effect(() => {
+    trace.record('route', hive.screenRoot)
+    phone()?.setViewing(hive.screenRoot ?? '')
+  })
 </script>
 
 <svelte:window {onkeydown} />
@@ -197,10 +218,10 @@
   {/if}
 
   {#if modal?.kind === 'newThread'}
-    <NewThread />
+    <NewThread shared={modal.shared} />
   {:else if modal?.kind === 'composer'}
     {#key `${modal.channelId}|${modal.rootId}|${modal.recipient}`}
-      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} />
+      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} shared={modal.shared} />
     {/key}
   {:else if modal?.kind === 'newDM'}
     <NewDM />
