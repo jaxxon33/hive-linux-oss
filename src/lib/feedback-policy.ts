@@ -11,6 +11,8 @@ export type FeedbackCue =
   | 'replyInThread'
   | 'needsYou'
   | 'done'
+  | 'voiceStart'
+  | 'voiceStop'
 
 export type FeedbackHapticKind =
   | 'selection'
@@ -29,6 +31,8 @@ export const ALL_FEEDBACK_CUES: readonly FeedbackCue[] = [
   'replyInThread',
   'needsYou',
   'done',
+  'voiceStart',
+  'voiceStop',
 ]
 
 export const SOUNDS_ENABLED_KEY = 'hive.feedback.soundsEnabled'
@@ -40,8 +44,13 @@ export function isIncomingCue(cue: FeedbackCue): boolean {
   return cue === 'replyInThread' || cue === 'needsYou' || cue === 'done'
 }
 
+/** Hive started or stopped listening. Felt, not heard: the microphone is on. */
+export function isVoiceCue(cue: FeedbackCue): boolean {
+  return cue === 'voiceStart' || cue === 'voiceStop'
+}
+
 export function cueHasSound(cue: FeedbackCue): boolean {
-  return cue !== 'swipeThreshold' && cue !== 'choiceTap'
+  return cue !== 'swipeThreshold' && cue !== 'choiceTap' && !isVoiceCue(cue)
 }
 
 /** Tactile pattern for devices with a vibration motor; null for sound-only cues. */
@@ -52,11 +61,13 @@ export function cueHapticKind(cue: FeedbackCue): FeedbackHapticKind | null {
       return 'success'
     case 'undo':
     case 'replyInThread':
+    case 'voiceStart':
       return 'impactLight'
     case 'failed':
       return 'error'
     case 'swipeThreshold':
     case 'choiceTap':
+    case 'voiceStop':
       return 'selection'
     case 'needsYou':
       return 'impactMedium'
@@ -108,6 +119,8 @@ export interface FeedbackGateInput {
   hapticsEnabled: boolean
   isForeground: boolean
   supportsHaptics: boolean
+  /** Hive is listening or reading aloud: nothing else sounds or buzzes. */
+  isVoiceActive?: boolean
 }
 
 export interface FeedbackGateDecision {
@@ -120,6 +133,7 @@ export function evaluateFeedbackGate(input: FeedbackGateInput): FeedbackGateDeci
   if (isIncomingCue(input.cue) && !input.isForeground) {
     return { playSound: false, haptic: null }
   }
+  if (input.isVoiceActive && !isVoiceCue(input.cue)) return { playSound: false, haptic: null }
   const playSound = cueHasSound(input.cue) && input.soundsEnabled
   const haptic = input.supportsHaptics && input.hapticsEnabled ? cueHapticKind(input.cue) : null
   return { playSound, haptic }

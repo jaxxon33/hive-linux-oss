@@ -22,6 +22,7 @@ class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
 
   private var webView: WebView? = null
+  private var voice: HiveVoice? = null
   /** The page function (and its arguments) a notification, link or share asked for, until the web app takes it. */
   private var pendingOpen: Pair<String, String>? = null
 
@@ -63,7 +64,20 @@ class MainActivity : TauriActivity() {
 
   override fun onStop() {
     SendNudge.stopped(this)
+    voice?.interrupted()
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    voice?.destroy()
+    super.onDestroy()
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == HiveVoice.MICROPHONE_REQUEST) {
+      voice?.microphoneAnswered(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -138,6 +152,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(HiveFeedback(applicationContext), "__hiveFeedback")
     SendNudge.reset()
     webView.addJavascriptInterface(HivePhone(this), "__hivePhone")
+    voice?.destroy()
+    voice = HiveVoice(this, webView).also { webView.addJavascriptInterface(it, "__hiveVoice") }
     val callback = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         webView.evaluateJavascript("window.__hiveBack ? window.__hiveBack() : false") { handled ->

@@ -35,7 +35,9 @@ export type Route =
 export type Modal =
   /** `shared`: text another app shared, to start the message with. */
   | { kind: 'newThread'; shared?: string }
-  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean; shared?: string }
+  /** `dictate`: open listening. */
+  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean; shared?: string; dictate?: boolean }
+  | { kind: 'talk' }
   | { kind: 'newProject'; hostedAgents?: { pubkey: string; name: string }[] }
   | { kind: 'newDM' }
   | { kind: 'canvas'; channelId: string }

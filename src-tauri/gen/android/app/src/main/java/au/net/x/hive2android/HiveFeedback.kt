@@ -36,6 +36,7 @@ class HiveFeedback(private val appContext: Context) {
 
     @Volatile private var inForeground = false
     @Volatile private var soundsEnabled = true
+    @Volatile private var voiceActive = false
     private val executor = Executors.newSingleThreadExecutor()
     private val pcmCache = ConcurrentHashMap<String, ShortArray>()
     private var activeTrack: AudioTrack? = null
@@ -46,8 +47,13 @@ class HiveFeedback(private val appContext: Context) {
 
     fun isForeground(): Boolean = inForeground
 
-    /** Mute FCM notification sound while Hive is on screen and in-app chimes are enabled. */
-    fun shouldMuteForegroundPush(): Boolean = inForeground && soundsEnabled
+    /** Hive is listening or reading aloud. */
+    fun setVoiceActive(active: Boolean) {
+      voiceActive = active
+    }
+
+    /** Mute FCM notification sound while Hive is on screen and has its own chimes, or is using voice. */
+    fun shouldMuteForegroundPush(): Boolean = inForeground && (soundsEnabled || voiceActive)
 
     private data class Note(
       val start: Double,

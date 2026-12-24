@@ -3,16 +3,26 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Speak and Talk. Asked for on first use; speech becomes text on the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Lets "Take Photo" find the camera app; without it Android says there is none. -->
+    <!-- Lets Hive find the camera app for "Take Photo", and the phone's speech
+         services; without it Android says there are none. -->
     <queries>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"

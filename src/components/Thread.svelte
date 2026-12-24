@@ -483,6 +483,26 @@
     }
   }
 
+  /** A Talk reply to a message without buttons, signed but never confirmed. */
+  async function retrySavedReply(event: ThreadEvent) {
+    const channelId = thread?.channelId
+    if (!channelId || !event.pubkey || quickPending || quickSending) return
+    quickSending = true
+    try {
+      checkThread(rootId)
+      const { eventId } = await api.sendMessage(channelId, rootId, savedAnswers[event.id], [event.pubkey], event.id)
+      feedback.noteLocalSend(rootId, eventId)
+      feedback.play('sent')
+      await hive.refresh()
+    } catch (error) {
+      hive.notice = errorMessage(error)
+      feedback.play('failed')
+    } finally {
+      quickSending = false
+      await loadSavedAnswers(channelId)
+    }
+  }
+
   // Routines from chat (2026-11-23): sign the agent's proposed routine with the
   // owner key, the same draft the Jobs form saves. The id comes from the request
   // event; Rust looks it up exactly and writes at most once, so a retry or a
@@ -612,6 +632,9 @@
                 {/if}
               </div>
             {/if}
+          {:else if savedAnswers[event.id]}
+            <button class="btn" data-testid="retry-saved-reply" disabled={!!quickPending || quickSending} title={savedAnswers[event.id]}
+              onclick={() => retrySavedReply(event)}>Retry sending your voice reply</button>
           {/if}
         </div>
         <Reactions {event} snapshot={reactions} />
