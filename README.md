@@ -100,6 +100,25 @@ Another app can open a new thread with
 composer opens with that member tagged, and nothing is sent until you tap Send.
 The handle is a member's name or 64-character pubkey, percent-encoded
 (`tests/e2e/new-thread-link-browser.mjs` checks it in Chromium).
+`hive2://thread/<root id>` opens a thread. Both links work from apps and
+shortcuts, not from web pages.
+
+Also as on iPhone:
+
+- Leaving Hive before a message or an answer is out brings a notice: **Message
+  not sent**, **Choice not sent**, or **not confirmed** when the reply is late
+  and may have arrived. It goes away once the message is sent.
+- **Share → Hive 2** in another app starts a thread with that text or link in the
+  project you pick.
+- The **Needs you** home-screen widget shows the count and the longest wait. It
+  updates with Hive, with each notification and about every half hour.
+- A reply to the thread on screen notifies without a sound. Settings → Notifications
+  turns them off for this phone.
+- **Copy** on a message, **Save** and **Share** on a picture, **Take photo** in the
+  composer.
+
+Voice, and the iPhone's Watch, CarPlay, Siri and Face ID features, are not in the
+Android app.
 
 The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
 the Tailscale app). If Tailscale is off, the app shows a network error.
