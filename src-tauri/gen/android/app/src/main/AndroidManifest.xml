@@ -25,6 +25,12 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Another app opens a new thread: hive2://new-thread?channel=general&agent=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="hive2" android:host="new-thread" />
+            </intent-filter>
         </activity>
 
         <!-- Phone notifications from hive-api (FCM data messages). -->

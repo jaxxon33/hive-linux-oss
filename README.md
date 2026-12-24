@@ -95,6 +95,12 @@ token are encrypted with an Android Keystore key, and notifications come
 through Firebase Cloud Messaging with Settle and Snooze buttons. Payloads carry
 only ids and "New reply in #channel"; the text is fetched over Tailscale.
 
+Another app can open a new thread with
+`hive2://new-thread?channel=general&agent=<handle>`, as on iPhone and iPad: the
+composer opens with that member tagged, and nothing is sent until you tap Send.
+The handle is a member's name or 64-character pubkey, percent-encoded
+(`tests/e2e/new-thread-link-browser.mjs` checks it in Chromium).
+
 The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
 the Tailscale app). If Tailscale is off, the app shows a network error.
 
