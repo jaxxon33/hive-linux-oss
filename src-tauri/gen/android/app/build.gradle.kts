@@ -1,4 +1,6 @@
+import java.io.File
 import java.util.Properties
+import org.gradle.api.GradleException
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -16,6 +18,39 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val signingEnv = System.getenv("HIVE_SIGNING")?.trim().orEmpty()
+val signingFile: File? = when {
+    signingEnv.isNotEmpty() -> File(signingEnv).also {
+        if (!it.isFile) throw GradleException("HIVE_SIGNING file not found: $signingEnv")
+    }
+    rootProject.file("keystore.properties").isFile -> rootProject.file("keystore.properties")
+    else -> null
+}
+
+val releaseSigningProps: Properties? = signingFile?.let { propFile ->
+    Properties().apply {
+        propFile.inputStream().use { load(it) }
+        for (key in listOf("storeFile", "storePassword", "keyAlias", "keyPassword")) {
+            if (getProperty(key).isNullOrBlank()) {
+                throw GradleException("Missing '$key' in Android signing properties: ${propFile.path}")
+            }
+        }
+        val keystorePath = getProperty("storeFile")!!
+        val keystore = File(keystorePath).let { if (it.isAbsolute) it else File(propFile.parentFile, keystorePath) }
+        if (!keystore.isFile) {
+            throw GradleException("Android release keystore not found: ${keystore.path}")
+        }
+        setProperty("storeFile", keystore.absolutePath)
+    }
+}
+
+val resolvedVersionCode = (
+    (findProperty("hiveVersionCode") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("HIVE_ANDROID_VERSION_CODE")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: tauriProperties.getProperty("tauri.android.versionCode", "1")
+).toIntOrNull()?.takeIf { it > 0 }
+    ?: throw GradleException("Android versionCode must be a positive integer")
+
 android {
     compileSdk = 37
     namespace = "au.net.x.hive2android"
@@ -24,8 +59,18 @@ android {
         applicationId = "au.net.x.hive2android"
         minSdk = 24
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionCode = resolvedVersionCode
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (releaseSigningProps != null) {
+            create("release") {
+                storeFile = File(releaseSigningProps.getProperty("storeFile"))
+                storePassword = releaseSigningProps.getProperty("storePassword")
+                keyAlias = releaseSigningProps.getProperty("keyAlias")
+                keyPassword = releaseSigningProps.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -41,6 +86,9 @@ android {
             }
         }
         getByName("release") {
+            if (releaseSigningProps != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                enable = true
             }

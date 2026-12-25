@@ -54,7 +54,7 @@ export function notificationText({ on, allowed }: NotificationState): string {
   if (!on) return "Off. You won't be told when a new reply needs you."
   return allowed
     ? "Allowed. You'll be told when a new reply needs you."
-    : 'Blocked by Android. Open the phone settings and allow notifications for Hive 2.'
+    : 'Blocked by Android. Open the phone settings and allow notifications for Hive.'
 }
 
 /** What the home-screen widget needs from the inbox: only the threads that need the owner. */

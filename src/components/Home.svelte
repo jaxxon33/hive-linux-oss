@@ -31,7 +31,7 @@
 <div class="screen home">
   <div class="home-top">
   <div class="row">
-    <h1 class="title">Hive 2</h1>
+    <h1 class="title">Hive</h1>
     <button class="btn" data-testid="jobs-open" onclick={() => hive.go({ name: 'jobs' })}>
       <span class="wide-only">Jobs</span>
       <svg class="narrow-only" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>

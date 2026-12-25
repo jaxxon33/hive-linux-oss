@@ -1,5 +1,6 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
+  import { openUrl } from '@tauri-apps/plugin-opener'
   import { onDestroy, onMount } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
   import QuotaChips from './QuotaChips.svelte'
@@ -492,6 +493,14 @@
           {#if devMsg}<div class:error={devErr} role="status">{devMsg}</div>{/if}
         </section>
       {/if}
+
+      <section>
+        <h2>Privacy &amp; support</h2>
+        <div class="row">
+          <button class="btn" onclick={() => void openUrl('https://github.com/jaxxon33/hive-linux-oss/blob/main/PRIVACY.md')}>Privacy policy</button>
+        </div>
+        <div class="small muted">Support: paul@x.net.au</div>
+      </section>
     </div>
   </div>
 </div>

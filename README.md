@@ -147,7 +147,12 @@ export JAVA_HOME=~/opt/jdk-17 ANDROID_HOME=~/opt/android-sdk
 npm run tauri android build -- --apk --debug --target aarch64   # debug APK
 scripts/android-release.sh                                     # tests, signed release APK, install
 scripts/android-release.sh --no-install
+scripts/android-release.sh --aab                               # signed Google Play App Bundle
 ```
+
+See [PRIVACY.md](PRIVACY.md) for the privacy policy (support: `paul@x.net.au`)
+and [docs/PLAY_STORE_METADATA.md](docs/PLAY_STORE_METADATA.md) for Google Play
+submission details.
 
 `scripts/android-release.sh` signs with the key in
 `~/.secrets/android/hive2-android.properties` (or `HIVE_SIGNING`). Keep
