@@ -89,7 +89,12 @@ export function shortLabel(label: string): string {
 }
 
 /** A healthy short window must never hide an exhausted weekly bucket. */
-export const exhausted = (p: UsageProvider) => p.metrics.some((m) => m.unit === 'percent' && m.value >= 100)
+export function exhausted(p: UsageProvider, now = Date.now()): boolean {
+  return p.metrics.some((m) => {
+    const reset = parse(m.resetsAt)
+    return m.unit === 'percent' && m.value >= 100 && (reset === null || reset > now)
+  })
+}
 
 export const usedPercent = (m: UsageMetric): number | null =>
   m.unit === 'percent' ? Math.min(100, Math.max(0, m.value)) : null
@@ -153,8 +158,9 @@ export const NEARLY_USED = 90
 export function resetCountdown(m: UsageMetric, now: number): string | null {
   const reset = parse(m.resetsAt)
   if (reset === null) return null
-  const minutes = Math.trunc(Math.max(0, reset - now) / 60000)
-  if (minutes === 0) return 'Reset due'
+  if (reset <= now) return 'Reset due'
+  const minutes = Math.trunc((reset - now) / 60000)
+  if (minutes === 0) return '<1m'
   if (minutes >= 1440) return `${Math.trunc(minutes / 1440)}d ${Math.trunc((minutes % 1440) / 60)}h`
   if (minutes < 60) return `${minutes}m`
   return `${Math.trunc(minutes / 60)}h ${minutes % 60}m`

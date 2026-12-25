@@ -66,6 +66,16 @@ describe('formatting', () => {
     expect(formatMetric({ label: 'a', value: 12.5, unit: 'usd' })).toBe('$12.50 used')
     expect(formatMetric({ label: 'a', value: 1200, unit: 'events' })).toBe('1,200 events used')
   })
+  it('stops warning at reset but keeps independent exhausted windows visible', () => {
+    const weekly: UsageMetric = { label: 'Weekly', value: 100, unit: 'percent', resetsAt: iso(NOW) }
+    const p = provider('codex', [weekly])
+    expect(exhausted(p, NOW - 1)).toBe(true)
+    expect(resetCountdown(weekly, NOW - 1)).toBe('<1m')
+    expect(exhausted(p, NOW)).toBe(false)
+    expect(resetCountdown(weekly, NOW)).toBe('Reset due')
+    expect(exhausted(provider('codex', [weekly, { ...weekly, resetsAt: iso(NOW + 1) }]), NOW)).toBe(true)
+  })
+
   it('counts down to reset', () => {
     const m = (ms: number): UsageMetric => ({ label: 'a', value: 1, unit: 'percent', resetsAt: iso(NOW + ms) })
     expect(resetCountdown(m(90 * 60_000), NOW)).toBe('1h 30m')

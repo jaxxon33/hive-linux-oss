@@ -12,7 +12,7 @@
 <Modal title={provider ? providerTitle(provider) : 'Quota'} onclose={() => (hive.modal = null)}>
   {#if provider}
     <div class="muted">{provider.scope}</div>
-    {#if exhausted(provider)}<div class="error">Quota exhausted</div>{/if}
+    {#if exhausted(provider, hive.now)}<div class="error">Quota exhausted</div>{/if}
     {#each provider.metrics as metric}
       {@const used = usedPercent(metric)}
       {@const p = pace(metric, hive.now)}
