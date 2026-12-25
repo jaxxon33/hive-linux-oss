@@ -2,6 +2,7 @@ import { finalizeEvent, getPublicKey, verifyEvent } from 'nostr-tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import apiSource from '../api.ts?raw'
 import { invoke, supported } from './invoke'
+import { openUrl } from './opener'
 import { setSession } from './http'
 import { linkedThread } from './history'
 import { compose } from './relay'
@@ -44,6 +45,7 @@ async function server(input: string, init: RequestInit = {}): Promise<Response> 
     return reply(200, { signedIn: sessionOn })
   }
   if (path.startsWith('/api/displays')) return method === 'GET' ? reply(200, { displays: [], addUrl: `${PAGE}/tv` }) : reply(200, { ok: true })
+  if (path.startsWith('/api/search')) return reply(200, { items: [] })
   if (path === '/api/setup/status') return reply(200, { owner: OWNER })
   if (path === '/api/chat/config') return reply(200, config)
   if (path.endsWith('/members')) return reply(200, { members: roster })
@@ -313,4 +315,29 @@ describe('TVs', () => {
     await expect(invoke('displays_act', { id: '../auth', action: 'show', body: {} })).rejects.toMatchObject({ kind: 'invalid' })
     await expect(invoke('displays_act', { id: 'x', action: 'remove', body: {} })).rejects.toMatchObject({ kind: 'invalid' })
   })
+})
+
+describe('openUrl', () => {
+  it('opens http and https links only and ignores unsafe schemes', async () => {
+    const clicked: string[] = []
+    vi.stubGlobal('document', {
+      createElement() {
+        const el = { href: '', target: '', rel: '', click() { clicked.push(this.href) } }
+        return el
+      },
+    })
+    await openUrl('https://example.test/path?a=1')
+    await openUrl('http://example.test/')
+    await openUrl('javascript:alert(1)')
+    await openUrl('data:text/html,<script>alert(1)</script>')
+    await openUrl('file:///etc/passwd')
+    await openUrl('not a url')
+    expect(clicked).toEqual(['https://example.test/path?a=1', 'http://example.test/'])
+  })
+})
+
+it('validates thread root in web search', async () => {
+  await expect(invoke('api_search', { query: 'hello', root: '../bad' })).rejects.toMatchObject({ kind: 'invalid' })
+  await invoke('api_search', { query: 'hello', root: ROOT })
+  expect(seen.at(-1)!.path).toBe(`/api/search?q=hello&root=${ROOT}`)
 })
