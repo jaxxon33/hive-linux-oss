@@ -62,7 +62,7 @@
 
   const pairedText = $derived(
     hive.signing.saved && !hive.device?.paired
-      ? 'Settle and Snooze are signed by your owner key; pairing is not needed.'
+      ? 'Your owner key signs posts, Settle and Snooze. Connect to Buzz if your server requires sign-in to read.'
       : hive.device?.paired
       ? hive.device.scope === 'triage'
         ? `Paired as ${hive.device.label ?? 'this device'}: view + settle/snooze.`
