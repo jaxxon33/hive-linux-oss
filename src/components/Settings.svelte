@@ -110,7 +110,7 @@
   }
 
   function hostLabel(): string {
-    if (!web) return 'Hive 2 desktop (Linux)'
+    if (!web) return 'Hive desktop (Linux)'
     const agent = navigator.userAgent
     const browser = [['Edg/', 'Edge'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([mark]) => agent.includes(mark))
     return `Hive in ${browser?.[1] ?? 'a browser'}`
