@@ -15,9 +15,27 @@ export const unexpected = () =>
 
 const TOKEN = 'hive.web.device'
 export const deviceToken = {
-  get: () => localStorage.getItem(TOKEN),
-  set: (token: string) => localStorage.setItem(TOKEN, token),
-  clear: () => localStorage.removeItem(TOKEN),
+  get: () => {
+    try {
+      return localStorage.getItem(TOKEN)
+    } catch {
+      return null
+    }
+  },
+  set: (token: string) => {
+    try {
+      localStorage.setItem(TOKEN, token)
+    } catch {
+      /* storage unavailable */
+    }
+  },
+  clear: () => {
+    try {
+      localStorage.removeItem(TOKEN)
+    } catch {
+      /* storage unavailable */
+    }
+  },
 }
 
 /** Is the owner signed in here? null until the server has been asked. */
