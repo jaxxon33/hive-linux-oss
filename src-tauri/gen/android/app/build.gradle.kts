@@ -56,6 +56,23 @@ if (hasReleaseSigning) {
     releaseSigningProps.setProperty("storeFile", keystore.absolutePath)
 }
 
+// Android upload certificates can be self-signed. Trust only the configured
+// upload key and keep the password out of the jarsigner command line.
+tasks.register<Exec>("verifyReleaseBundle") {
+    val bundle = layout.buildDirectory.file("outputs/bundle/universalRelease/app-universal-release.aab")
+    if (!hasReleaseSigning) {
+        doFirst { throw GradleException("Missing Android release signing configuration") }
+        return@register
+    }
+    environment("HIVE_VERIFY_PASSWORD", releaseSigningProps.getProperty("storePassword"))
+    commandLine(
+        File(System.getProperty("java.home"), "bin/jarsigner"),
+        "-verify", "-strict", "-keystore", releaseSigningProps.getProperty("storeFile"),
+        "-storepass:env", "HIVE_VERIFY_PASSWORD", bundle.get().asFile,
+        releaseSigningProps.getProperty("keyAlias"),
+    )
+}
+
 val resolvedVersionCode = (
     (findProperty("hiveVersionCode") as String?)?.trim()?.takeIf { it.isNotEmpty() }
         ?: providers.environmentVariable("HIVE_ANDROID_VERSION_CODE").orNull?.trim()?.takeIf { it.isNotEmpty() }

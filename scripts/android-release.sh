@@ -58,15 +58,15 @@ if [ "$mode" = aab ]; then
   raw="$out/app-universal-release.aab"
   [ -f "$raw" ] || { echo "Expected signed bundle at $raw" >&2; exit 1; }
   aab="$out/hive-android-$sha.aab"
-  cp "$raw" "$aab"
-  "$JAVA_HOME/bin/jarsigner" -verify -strict "$aab"
-  entries=$(unzip -Z1 "$aab")
+  (cd src-tauri/gen/android && ./gradlew :app:verifyReleaseBundle)
+  entries=$(unzip -Z1 "$raw")
   for abi in arm64-v8a armeabi-v7a; do
     if ! grep -Eq "^base/lib/$abi/libhive[^/]*\.so$" <<<"$entries"; then
       echo "Missing Hive library for $abi" >&2
       exit 1
     fi
   done
+  cp "$raw" "$aab"
   echo "Signed AAB: $aab"
   exit 0
 fi
