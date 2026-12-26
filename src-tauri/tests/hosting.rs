@@ -47,6 +47,7 @@ struct Fixture {
     creates: usize,
     requests: Vec<(String, Option<String>)>,
     redirect: Option<String>,
+    reject_triage: Option<u16>,
 }
 type Shared = Arc<Mutex<Fixture>>;
 fn reply(code: u16, value: Value) -> Response {
@@ -183,7 +184,14 @@ async fn handle(
         f.paired = true;
         return reply(200, json!({"approved":true}));
     }
+    if matches!(path, "/api/desktop" | "/api/displays") {
+        assert_eq!(headers["authorization"], "Device fixture-token");
+        return reply(200, json!({}));
+    }
     if path == "/api/triage" {
+        if let Some(code) = f.reject_triage {
+            return reply(code, json!({}));
+        }
         if let Some(target) = &f.redirect {
             return (StatusCode::FOUND, [("Location", target.clone())]).into_response();
         }
@@ -539,4 +547,115 @@ async fn established_owner_import_and_self_pair_need_no_prior_device_token() {
     c.setup_pair_owner().await.unwrap();
     assert_eq!(c.device_status().await.unwrap()["paired"], true);
     assert!(c.chat_config().await.is_ok());
+}
+
+fn status_checks(f: &Shared) -> usize {
+    f.lock()
+        .unwrap()
+        .requests
+        .iter()
+        .filter(|(p, _)| p == "/api/setup/status")
+        .count()
+}
+
+#[tokio::test]
+async fn repeated_polls_share_one_handshake() {
+    let (f, origin) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir);
+    c.connect_server(&origin).await.unwrap();
+    c.vault
+        .for_server(&origin, false)
+        .save_device_token("fixture-token")
+        .await
+        .unwrap();
+    let before = status_checks(&f);
+    for _ in 0..10 {
+        assert_eq!(c.desktop_status().await.unwrap().status, 200);
+        assert_eq!(c.displays_list().await.unwrap()["status"], 200);
+        if std::env::var_os("HIVE_TEST_REAL_POLL_INTERVAL").is_some() {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+    assert_eq!(status_checks(&f), before + 1);
+}
+
+#[tokio::test]
+async fn concurrent_polls_share_one_handshake() {
+    let (f, origin) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir);
+    c.connect_server(&origin).await.unwrap();
+    let before = status_checks(&f);
+    let (a, b, d) = tokio::join!(c.triage(), c.triage(), c.triage());
+    a.unwrap();
+    b.unwrap();
+    d.unwrap();
+    assert_eq!(status_checks(&f), before + 1);
+}
+
+#[tokio::test]
+async fn rejection_invalidates_before_sending_any_more_credentials() {
+    for status in [401, 403] {
+        let (f, origin) = server().await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(&dir);
+        c.connect_server(&origin).await.unwrap();
+        c.setup_generate().await.unwrap();
+        c.setup_claim("fixture-code").await.unwrap();
+        c.triage().await.unwrap();
+        f.lock().unwrap().reject_triage = Some(status);
+        assert!(c.triage().await.is_err());
+        f.lock().unwrap().installation = "ef".repeat(32);
+        let before = f.lock().unwrap().requests.len();
+        assert_eq!(c.triage().await.unwrap_err().kind, "server_identity");
+        let requests = &f.lock().unwrap().requests[before..];
+        assert_eq!(requests, &[("/api/setup/status".into(), None)]);
+    }
+}
+
+#[tokio::test]
+async fn trust_expires() {
+    let (f, origin) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir).with_trust_ttl(std::time::Duration::from_millis(50));
+    c.connect_server(&origin).await.unwrap();
+    c.triage().await.unwrap();
+    let before = status_checks(&f);
+    tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+    c.triage().await.unwrap();
+    assert_eq!(status_checks(&f), before + 1);
+}
+
+#[tokio::test]
+async fn unpair_and_server_switch_discard_trust() {
+    let (f, origin) = server().await;
+    let (_, other) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir);
+    c.connect_server(&origin).await.unwrap();
+    c.triage().await.unwrap();
+    let before = status_checks(&f);
+    c.unpair_local().await.unwrap();
+    c.triage().await.unwrap();
+    c.set_server_url(&other).unwrap();
+    c.set_server_url(&origin).unwrap();
+    c.triage().await.unwrap();
+    assert_eq!(status_checks(&f), before + 2);
+}
+
+#[tokio::test]
+async fn missing_handshake_after_invalidation_is_never_cached_as_legacy() {
+    let (f, origin) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(&dir);
+    c.connect_server(&origin).await.unwrap();
+    c.triage().await.unwrap();
+    c.signing_remove().await.unwrap();
+    f.lock().unwrap().status_mode = "404".into();
+    let before = status_checks(&f);
+    for _ in 0..2 {
+        assert_eq!(c.triage().await.unwrap_err().kind, "setup_http");
+    }
+    assert_eq!(status_checks(&f), before + 2);
 }

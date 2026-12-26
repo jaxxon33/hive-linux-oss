@@ -498,8 +498,8 @@
         <h2>Privacy &amp; support</h2>
         <div class="row">
           <button class="btn" onclick={() => void openUrl('https://github.com/jaxxon33/hive-linux-oss/blob/main/PRIVACY.md')}>Privacy policy</button>
+          <button class="btn" onclick={() => void openUrl('https://github.com/jaxxon33/hive-linux-oss/issues')}>Support</button>
         </div>
-        <div class="small muted">Support: paul@x.net.au</div>
       </section>
     </div>
   </div>

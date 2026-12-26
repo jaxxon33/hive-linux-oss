@@ -29,6 +29,7 @@ pub struct Core {
     pub vault: Vault,
     pub http: reqwest::Client,
     inflight: Mutex<HashSet<String>>,
+    pub(crate) trust: crate::hosting::TrustCache,
     token_cache: Mutex<Option<(String, Option<Zeroizing<String>>)>>,
     pub(crate) legacy_origin: String,
     /// IPC calls retain a read lease for their complete operation. Switching
@@ -130,6 +131,7 @@ impl Core {
             vault,
             http,
             inflight: Mutex::default(),
+            trust: Default::default(),
             token_cache: Mutex::new(None),
             legacy_origin,
             connection_gate: tokio::sync::RwLock::new(()),
@@ -221,6 +223,7 @@ impl Core {
     }
 
     pub(crate) fn forget_token_cache(&self) {
+        self.invalidate_trust();
         *self.token_cache.lock().unwrap() = None;
     }
 
@@ -239,6 +242,7 @@ impl Core {
         }
         let response = request.send().await?;
         let status = response.status().as_u16();
+        self.observe_status(status);
         let bytes = response.bytes().await?;
         if !(200..300).contains(&status) {
             return Err(AppError::http(status, error_message(&bytes)));
@@ -844,6 +848,7 @@ impl Core {
         let (status, response) =
             publisher::nip98_request(&self.http, &keys, method, &url, bytes, now_secs()).await?;
         drop(keys);
+        self.observe_status(status);
         if !(200..300).contains(&status) {
             return Err(AppError::http(status, error_message(&response)));
         }
@@ -880,6 +885,7 @@ impl Core {
             self.owner_call(Method::POST, "/api/triage", Some(body.clone()))
                 .await?
         } else if let Some(token) = token {
+            self.verify_server().await?;
             let bytes = serde_json::to_vec(&body).map_err(|_| AppError::invalid("bad body"))?;
             let response = self
                 .http
@@ -891,6 +897,7 @@ impl Core {
                 .send()
                 .await?;
             let status = response.status().as_u16();
+            self.observe_status(status);
             let bytes = response.bytes().await?;
             if !(200..300).contains(&status) {
                 return Err(AppError::http(status, error_message(&bytes)));
@@ -939,6 +946,7 @@ impl Core {
         )
         .await?;
         drop(keys);
+        self.observe_status(status);
         if !(200..300).contains(&status) {
             return Err(AppError::http(status, error_message(&bytes)));
         }
@@ -973,6 +981,7 @@ impl Core {
         )
         .await?;
         drop(keys);
+        self.observe_status(status);
         if !(200..300).contains(&status) {
             return Err(AppError::http(status, error_message(&bytes)));
         }
@@ -1029,6 +1038,7 @@ impl Core {
             .await
             .map_err(AppError::network)?;
         let status = response.status().as_u16();
+        self.observe_status(status);
         let text = |name: reqwest::header::HeaderName| {
             response
                 .headers()
@@ -1110,6 +1120,7 @@ impl Core {
         }
         let response = request.send().await?;
         let status = response.status().as_u16();
+        self.observe_status(status);
         let bytes = response.bytes().await?;
         if !(200..300).contains(&status) {
             return Err(AppError::http(status, error_message(&bytes)));
@@ -1306,8 +1317,7 @@ impl Core {
 
     /// Validate against the server's owner, then store in the Secret Service.
     pub async fn signing_save(&self, nsec: Zeroizing<String>) -> Result<SigningStatus> {
-        self.verify_server().await?;
-        let owner = match self.setup_status().await {
+        let owner = match self.verified_setup().await {
             Ok(status) => status["owner"]
                 .as_str()
                 .filter(|key| valid_pubkey(key))
@@ -1328,6 +1338,7 @@ impl Core {
     }
 
     pub async fn signing_remove(&self) -> Result<SigningStatus> {
+        self.invalidate_trust();
         self.active_vault().remove_key().await?;
         self.local.set_signing_pubkey(None)?;
         Ok(self.signing_status())
@@ -1802,6 +1813,7 @@ impl Core {
         }
         let response = request.send().await.map_err(AppError::network)?;
         let status = response.status().as_u16();
+        self.observe_status(status);
         let headers = response.headers().clone();
         let bytes = response.bytes().await.map_err(AppError::network)?;
         Ok((status, headers, bytes.to_vec()))
@@ -1818,6 +1830,7 @@ impl Core {
         let reply =
             publisher::nip98_exchange(&self.http, &keys, method, &url, body, now_secs()).await?;
         drop(keys);
+        self.observe_status(reply.status);
         Ok((reply.status, reply.headers, reply.body))
     }
 
@@ -1889,6 +1902,7 @@ impl Core {
         )
         .await?;
         drop(keys);
+        self.observe_status(reply.status);
         let result: Value = serde_json::from_slice(&reply.body)
             .map_err(|_| AppError::refused("Could not open secure control."))?;
         let ticket = result

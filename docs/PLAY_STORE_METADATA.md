@@ -8,7 +8,7 @@ Reference checklist for publishing `au.net.x.hive2android` to Google Play.
   `@string/main_activity_title`)
 - **Application ID:** `au.net.x.hive2android`
 - **Category:** Productivity
-- **Developer contact / support email:** `paul@x.net.au`
+- **Developer contact / support email:** Confirm a monitored role address in Play Console before submission.
 - **Website / support URL:** `https://github.com/jaxxon33/hive-linux-oss`
 - **Privacy Policy URL:** `https://github.com/jaxxon33/hive-linux-oss/blob/main/PRIVACY.md`
 - **Target audience:** 13+ (not directed at children)
@@ -42,6 +42,9 @@ Google Play requires a signed Android App Bundle (`.aab`), not an `.apk`.
    `src-tauri/gen/android/app/google-services.json` (gitignored).
 2. Ensure your release/upload keystore properties file exists (default
    `~/.secrets/android/hive2-android.properties`, or set `HIVE_SIGNING`).
+   Alternatively, use the ignored Android root key.properties or keystore.properties file,
+   or set ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+   ANDROID_KEY_PASSWORD together. Both ARM targets must be installed for bundles.
 3. Set a strictly increasing `HIVE_ANDROID_VERSION_CODE` above the latest
    Play Console upload (if bumping above `tauri.conf.json`'s generated code),
    and run:
