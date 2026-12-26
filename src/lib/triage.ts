@@ -139,7 +139,7 @@ export const FILTER_TITLES: Record<HiveFilter, string> = {
   decisions: 'decisions',
   done: 'done reports',
   waiting: 'waiting too long',
-  suggestions: 'Fizz suggests settling',
+  suggestions: 'Suggested to settle',
 }
 
 export function filterIncludes(filter: HiveFilter, t: TriageThread): boolean {

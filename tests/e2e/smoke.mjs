@@ -291,7 +291,7 @@ async function main() {
   // ---- accept a suggested settlement (owner-only, NIP-98) ----
   await clickText('.project[aria-label="#hive-desktop"] .head', '')
   await clickText('.thread-card .name', 'Suggested close')
-  await waitText('Fizz suggests settle: finished')
+  await waitText('Suggested settle: finished')
   await waitFor(async () => !(await exec('return [...document.querySelectorAll("button")].find(b=>b.innerText.startsWith("Accept suggested")).disabled')), 'accept enabled')
   await clickText('button', 'Accept suggested settlement')
   await waitFor(async () => (await mockState(mock.port)).threads.find((t) => t.rootId === '5'.repeat(64)).status === 'settled', 'suggestion accepted on server')
