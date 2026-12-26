@@ -24,6 +24,7 @@ mode=apk
 for arg in "$@"; do
   case "$arg" in
     --no-install) install=0 ;;
+    --apk) mode=apk ;;
     --aab) mode=aab; install=0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
@@ -31,8 +32,17 @@ done
 
 : "${ANDROID_HOME:?set ANDROID_HOME}"
 : "${JAVA_HOME:?set JAVA_HOME}"
-[ -f "$signing" ] || { echo "No signing properties at $signing" >&2; exit 1; }
-prop() { sed -n "s/^$1=//p" "$signing"; }
+if [ -n "$signing" ] && [ -f "$signing" ]; then
+  export HIVE_SIGNING="$(cd "$(dirname "$signing")" && pwd)/$(basename "$signing")"
+elif [ -n "${HIVE_SIGNING:-}" ]; then
+  echo "Signing properties file not found" >&2
+  exit 1
+elif [ ! -f "$root/src-tauri/gen/android/key.properties" ] && [ ! -f "$root/src-tauri/gen/android/keystore.properties" ]; then
+  : "${ANDROID_KEYSTORE_PATH:?set ANDROID_KEYSTORE_PATH or HIVE_SIGNING}"
+  : "${ANDROID_KEYSTORE_PASSWORD:?set ANDROID_KEYSTORE_PASSWORD}"
+  : "${ANDROID_KEY_ALIAS:?set ANDROID_KEY_ALIAS}"
+  : "${ANDROID_KEY_PASSWORD:?set ANDROID_KEY_PASSWORD}"
+fi
 export PATH="$JAVA_HOME/bin:$PATH"
 build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 adb="$ANDROID_HOME/platform-tools/adb"
@@ -43,30 +53,31 @@ npm test
 sha=$(git rev-parse --short HEAD)
 
 if [ "$mode" = aab ]; then
-  HIVE_SIGNING="$signing" npm run tauri android build -- --aab --target aarch64
+  npm run tauri android build -- --aab --target aarch64 --target armv7
   out=src-tauri/gen/android/app/build/outputs/bundle/universalRelease
   raw="$out/app-universal-release.aab"
   [ -f "$raw" ] || { echo "Expected signed bundle at $raw" >&2; exit 1; }
   aab="$out/hive-android-$sha.aab"
+  (cd src-tauri/gen/android && ./gradlew :app:verifyReleaseBundle)
+  entries=$(unzip -Z1 "$raw")
+  for abi in arm64-v8a armeabi-v7a; do
+    if ! grep -Eq "^base/lib/$abi/libhive[^/]*\.so$" <<<"$entries"; then
+      echo "Missing Hive library for $abi" >&2
+      exit 1
+    fi
+  done
   cp "$raw" "$aab"
-  jarsigner -verify -strict "$aab" >/dev/null
   echo "Signed AAB: $aab"
   exit 0
 fi
 
-HIVE_SIGNING="$signing" npm run tauri android build -- --apk --target aarch64
+npm run tauri android build -- --apk --target aarch64
 
 out=src-tauri/gen/android/app/build/outputs/apk/universal/release
 apk="$out/hive2-android-$sha.apk"
-if [ -f "$out/app-universal-release.apk" ]; then
-  cp "$out/app-universal-release.apk" "$apk"
-else
-  "$build_tools/zipalign" -f -p 4 "$out/app-universal-release-unsigned.apk" "$out/aligned.apk"
-  KS_PASS=$(prop storePassword) KEY_PASS=$(prop keyPassword) "$build_tools/apksigner" sign \
-    --ks "$(prop storeFile)" --ks-pass env:KS_PASS --ks-key-alias "$(prop keyAlias)" --key-pass env:KEY_PASS \
-    --out "$apk" "$out/aligned.apk"
-  rm -f "$out/aligned.apk"
-fi
+raw="$out/app-universal-release.apk"
+[ -f "$raw" ] || { echo "Expected a Gradle-signed APK" >&2; exit 1; }
+cp "$raw" "$apk"
 "$build_tools/apksigner" verify "$apk"
 echo "Signed: $apk"
 [ "$install" = 1 ] || exit 0

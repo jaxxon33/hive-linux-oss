@@ -65,6 +65,6 @@ Hive is not directed at children under 13.
 ## Changes and contact
 
 Changes to this policy are published in this repository. For questions or
-support, email paul@x.net.au or open an issue at
+support, open an issue without private details at
 https://github.com/jaxxon33/hive-linux-oss/issues. For security reports, use
 **Security → Report a vulnerability** in that repository.
