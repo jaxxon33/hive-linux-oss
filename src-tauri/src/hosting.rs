@@ -9,6 +9,41 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use std::time::{Duration, Instant, SystemTime};
+
+struct TrustStamp {
+    server: String,
+    pin: Value,
+    tick: Instant,
+    wall: SystemTime,
+}
+
+struct TrustState {
+    generation: u64,
+    stamp: Option<TrustStamp>,
+    ttl: Duration,
+}
+
+// One active connection per Core. A generation fences off a status response
+// that arrives after sign-out, a server change, or rejected credentials.
+pub(crate) struct TrustCache {
+    state: std::sync::Mutex<TrustState>,
+    flight: tokio::sync::Mutex<()>,
+}
+
+impl Default for TrustCache {
+    fn default() -> Self {
+        Self {
+            state: std::sync::Mutex::new(TrustState {
+                generation: 0,
+                stamp: None,
+                ttl: Duration::from_secs(60),
+            }),
+            flight: tokio::sync::Mutex::new(()),
+        }
+    }
+}
+
 fn status_identity(value: &Value) -> Result<()> {
     if !value["claimed"].is_boolean()
         || !(value["installPubkey"]
@@ -39,7 +74,26 @@ pub fn compare_identity(previous: &Value, current: &Value) -> Result<()> {
 }
 
 impl Core {
+    #[doc(hidden)]
+    pub fn with_trust_ttl(self, ttl: Duration) -> Self {
+        self.trust.state.lock().unwrap().ttl = ttl.min(Duration::from_secs(60));
+        self
+    }
+
+    pub(crate) fn invalidate_trust(&self) {
+        let mut state = self.trust.state.lock().unwrap();
+        state.generation = state.generation.wrapping_add(1);
+        state.stamp = None;
+    }
+
+    pub(crate) fn observe_status(&self, code: u16) {
+        if matches!(code, 401 | 403) {
+            self.invalidate_trust();
+        }
+    }
+
     pub async fn review_server(&self, input: &str) -> Result<Value> {
+        self.invalidate_trust();
         let server = crate::state::normalize_server_url(input)?;
         let current = self.setup_status_at(&server).await?;
         Ok(json!({"server":server,"previous":self.local.server_pin(&server),"current":current}))
@@ -47,6 +101,7 @@ impl Core {
     /// Called only after the user has reviewed both identities and confirmed
     /// removal of this origin's local credentials and pending work.
     pub async fn trust_replacement(&self, input: &str, expected: Value) -> Result<()> {
+        self.invalidate_trust();
         let server = crate::state::normalize_server_url(input)?;
         let current = self.setup_status_at(&server).await?;
         compare_identity(&expected, &current)?;
@@ -58,6 +113,14 @@ impl Core {
         self.local.set_server_pin(&server, current)
     }
     pub async fn setup_status_at(&self, server: &str) -> Result<Value> {
+        let result = self.fetch_status(server).await;
+        if result.is_err() {
+            self.invalidate_trust();
+        }
+        result
+    }
+
+    async fn fetch_status(&self, server: &str) -> Result<Value> {
         let response = self
             .http
             .get(format!("{server}/api/setup/status"))
@@ -80,14 +143,57 @@ impl Core {
         self.setup_status_at(&self.server_url()).await
     }
 
-    pub async fn verify_server(&self) -> Result<()> {
+    // Setup and signing decisions always use a fresh response.
+    pub(crate) async fn verified_setup(&self) -> Result<Value> {
         let server = self.server_url();
+        let status = self.setup_status_at(&server).await?;
         if let Some(pin) = self.local.server_pin(&server) {
-            compare_identity(&pin, &self.setup_status_at(&server).await?)?;
+            compare_identity(&pin, &status).inspect_err(|_| self.invalidate_trust())?;
         }
+        Ok(status)
+    }
+
+    pub async fn verify_server(&self) -> Result<()> {
+        let _flight = self.trust.flight.lock().await;
+        let server = self.server_url();
+        let Some(pin) = self.local.server_pin(&server) else {
+            self.invalidate_trust();
+            return Ok(());
+        };
+        let generation = {
+            let state = self.trust.state.lock().unwrap();
+            if state.stamp.as_ref().is_some_and(|stamp| {
+                stamp.server == server
+                    && compare_identity(&stamp.pin, &pin).is_ok()
+                    && stamp.tick.elapsed() < state.ttl
+                    && stamp.wall.elapsed().is_ok_and(|age| age < state.ttl)
+            }) {
+                return Ok(());
+            }
+            state.generation
+        };
+        let status = self.setup_status_at(&server).await?;
+        compare_identity(&pin, &status).inspect_err(|_| self.invalidate_trust())?;
+        let mut state = self.trust.state.lock().unwrap();
+        if state.generation != generation
+            || self.server_url() != server
+            || self.local.server_pin(&server).as_ref() != Some(&pin)
+        {
+            return Err(AppError::new(
+                "server_identity",
+                "Server access changed. Try again.",
+            ));
+        }
+        state.stamp = Some(TrustStamp {
+            server,
+            pin,
+            tick: Instant::now(),
+            wall: SystemTime::now(),
+        });
         Ok(())
     }
     pub async fn connect_server(&self, input: &str) -> Result<String> {
+        self.invalidate_trust();
         let server = crate::state::normalize_server_url(input)?;
         if server.is_empty() {
             return self.set_server_url("");
@@ -112,21 +218,19 @@ impl Core {
     }
     pub async fn setup_generate(&self) -> Result<SigningStatus> {
         let _operation = self.begin("first-owner-identity")?;
-        let status = self.setup_status().await?;
+        let status = self.verified_setup().await?;
         if status["claimed"] == true {
             return Err(AppError::invalid(
                 "Import this server owner's recovery key instead.",
             ));
         }
-        self.verify_server().await?;
         let pubkey = self.active_vault().generate_key().await?;
         self.local.set_signing_pubkey(Some(pubkey))?;
         Ok(self.signing_status())
     }
     pub async fn setup_import(&self, nsec: zeroize::Zeroizing<String>) -> Result<SigningStatus> {
         let _operation = self.begin("first-owner-identity")?;
-        self.verify_server().await?;
-        if self.setup_status().await?["claimed"] == true {
+        if self.verified_setup().await?["claimed"] == true {
             return Err(AppError::invalid(
                 "Use Signing identity to import the established owner's key.",
             ));
@@ -160,6 +264,13 @@ impl Core {
             .map_err(|_| AppError::invalid_key())
     }
     pub async fn setup_claim(&self, code: &str) -> Result<Value> {
+        self.invalidate_trust();
+        let result = self.claim_and_pair(code).await;
+        self.invalidate_trust();
+        result
+    }
+
+    async fn claim_and_pair(&self, code: &str) -> Result<Value> {
         let server = self.server_url();
         let owner = self
             .local
@@ -225,7 +336,7 @@ impl Core {
         Err(AppError::new("setup_pending", "Claim sent. Your identity is saved; reconnect this owner device when the server restarts."))
     }
     pub async fn setup_pair_owner(&self) -> Result<Value> {
-        self.verify_server().await?;
+        self.invalidate_trust();
         let start = self.pairing_start("Hive 2 desktop (Linux)").await?;
         let code = start["userCode"]
             .as_str()
@@ -233,8 +344,7 @@ impl Core {
         // Before pairing, chat/config is authenticated. Bootstrap from the
         // independently verified public owner rather than asking owner_call
         // to load a config that itself requires the missing device token.
-        self.verify_server().await?;
-        let status = self.setup_status().await?;
+        let status = self.verified_setup().await?;
         let owner = status["owner"]
             .as_str()
             .filter(|v| signing::valid_pubkey(v))
@@ -253,6 +363,7 @@ impl Core {
         )
         .await?;
         drop(keys);
+        self.observe_status(code);
         if !(200..300).contains(&code) {
             return Err(AppError::http(code, publisher::error_message(&response)));
         }

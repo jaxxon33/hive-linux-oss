@@ -138,7 +138,7 @@ The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
 the Tailscale app). If Tailscale is off, the app shows a network error.
 
 Toolchain: JDK 17, the Android SDK with NDK and build-tools, and
-`rustup target add aarch64-linux-android`. Firebase needs
+`rustup target add aarch64-linux-android armv7-linux-androideabi`. Firebase needs
 `src-tauri/gen/android/app/google-services.json` (not in git; download
 it from your own Firebase project).
 
@@ -146,8 +146,14 @@ it from your own Firebase project).
 export JAVA_HOME=~/opt/jdk-17 ANDROID_HOME=~/opt/android-sdk
 npm run tauri android build -- --apk --debug --target aarch64   # debug APK
 scripts/android-release.sh                                     # tests, signed release APK, install
-scripts/android-release.sh --no-install
+scripts/android-release.sh --apk --no-install
+scripts/android-release.sh --aab                               # signed Google Play App Bundle
 ```
+
+See [PRIVACY.md](PRIVACY.md) for the privacy policy
+and [docs/PLAY_STORE_METADATA.md](docs/PLAY_STORE_METADATA.md) for Google Play
+submission details. For support, email paul@x.net.au or open a
+[GitHub issue](https://github.com/jaxxon33/hive-linux-oss/issues).
 
 `scripts/android-release.sh` signs with the key in
 `~/.secrets/android/hive2-android.properties` (or `HIVE_SIGNING`). Keep
