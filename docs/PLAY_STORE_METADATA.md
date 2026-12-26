@@ -8,7 +8,7 @@ Reference checklist for publishing `au.net.x.hive2android` to Google Play.
   `@string/main_activity_title`)
 - **Application ID:** `au.net.x.hive2android`
 - **Category:** Productivity
-- **Developer contact / support email:** Confirm a monitored role address in Play Console before submission.
+- **Developer contact / support email:** `paul@x.net.au`
 - **Website / support URL:** `https://github.com/jaxxon33/hive-linux-oss`
 - **Privacy Policy URL:** `https://github.com/jaxxon33/hive-linux-oss/blob/main/PRIVACY.md`
 - **Target audience:** 13+ (not directed at children)

@@ -150,9 +150,10 @@ scripts/android-release.sh --apk --no-install
 scripts/android-release.sh --aab                               # signed Google Play App Bundle
 ```
 
-See [PRIVACY.md](PRIVACY.md) for the privacy policy and [support](https://github.com/jaxxon33/hive-linux-oss/issues)
+See [PRIVACY.md](PRIVACY.md) for the privacy policy
 and [docs/PLAY_STORE_METADATA.md](docs/PLAY_STORE_METADATA.md) for Google Play
-submission details.
+submission details. For support, email paul@x.net.au or open a
+[GitHub issue](https://github.com/jaxxon33/hive-linux-oss/issues).
 
 `scripts/android-release.sh` signs with the key in
 `~/.secrets/android/hive2-android.properties` (or `HIVE_SIGNING`). Keep
