@@ -4,9 +4,9 @@
 
 <!-- "Settled · Undo" for a few seconds after a settle or snooze. -->
 {#if hive.undoOffer}
-  <div class="undo-toast" role="status">
+  <div class="undo-toast" role="status" aria-live="polite" aria-atomic="true">
     <span>{hive.undoOffer.label}</span>
-    <button class="btn primary" data-testid="undo-triage" onclick={() => hive.undo()}>Undo</button>
+    <button type="button" class="btn primary" data-testid="undo-triage" onclick={() => hive.undo()}>Undo</button>
   </div>
 {/if}
 
