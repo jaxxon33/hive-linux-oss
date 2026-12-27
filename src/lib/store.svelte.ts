@@ -11,7 +11,7 @@ import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannel
 import { gx10Known, usageEnabled } from './usage'
 import { quotaFor, tileRing } from './agent-ring'
 import { whileVisible } from './visibility'
-import { nextTelemetryDelay, shouldFetchVersion } from './telemetry-poll'
+import { TelemetryFlightGuard, nextTelemetryDelay, shouldFetchVersion } from './telemetry-poll'
 import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
@@ -163,7 +163,7 @@ class Hive {
 
   private pollTimer: ReturnType<typeof setInterval> | undefined
   private telemetryTimer: ReturnType<typeof setTimeout> | undefined
-  private telemetryInFlight = false
+  private telemetryGuard = new TelemetryFlightGuard()
   private telemetryFailures = 0
   private versionFetchedAt: number | null = null
   private clock: ReturnType<typeof setInterval> | undefined
@@ -360,6 +360,7 @@ class Hive {
     this.activityGeneration++
     this.workingActivity = null
     clearInterval(this.pollTimer)
+    this.telemetryGuard.invalidate()
     clearTimeout(this.telemetryTimer)
     this.telemetryTimer = undefined
   }
@@ -423,9 +424,11 @@ class Hive {
   }
 
   async refreshTelemetry() {
-    // Single-flight guard: slow links never pile up overlapping telemetry polls.
-    if (this.telemetryInFlight) return
-    this.telemetryInFlight = true
+    if (!this.server || this.switching) return
+    // Connection-scoped single-flight guard: slow links never pile up overlapping
+    // polls, and a slow request from an old server can never block or cancel a new one.
+    const flightToken = this.telemetryGuard.tryStart()
+    if (flightToken === null) return
     const epoch = this.connectionEpoch
     try {
       // Telemetry failures must not stop projects or threads from loading.
@@ -438,7 +441,7 @@ class Hive {
         api.gx10().catch(() => null),
         fetchVersion ? api.version().catch(() => null) : null,
       ])
-      if (epoch !== this.connectionEpoch || this.switching) return
+      if (epoch !== this.connectionEpoch || !this.telemetryGuard.isCurrent(flightToken) || this.switching) return
       const anyOk = Boolean(usage || agentTiles || gx10 || backend)
       this.telemetryFailures = anyOk ? 0 : this.telemetryFailures + 1
       this.usageOn = quotas
@@ -451,8 +454,8 @@ class Hive {
         this.versionFetchedAt = now
       }
     } finally {
-      this.telemetryInFlight = false
-      if (epoch === this.connectionEpoch && this.server && !this.switching) {
+      const stillCurrent = this.telemetryGuard.finish(flightToken)
+      if (stillCurrent && epoch === this.connectionEpoch && this.server && !this.switching) {
         this.scheduleTelemetry()
       }
     }

@@ -23,3 +23,40 @@ export function shouldFetchVersion(lastFetchedAt: number | null, now: number): b
   if (lastFetchedAt === null) return true
   return now - lastFetchedAt >= VERSION_REFRESH_MS
 }
+
+/**
+ * Connection-scoped single-flight guard for background telemetry polls.
+ *
+ * Each connection/start cycle gets its own generation so a slow request from a
+ * previous server can never block a new server's poll or cancel its timer.
+ */
+export class TelemetryFlightGuard {
+  private generation = 0
+  private inFlightGeneration: number | null = null
+
+  /** Invalidates any in-flight poll (call on stop() or server switch). */
+  invalidate(): number {
+    this.generation += 1
+    return this.generation
+  }
+
+  /** Acquires the single-flight slot for the current generation, or returns null if busy. */
+  tryStart(): number | null {
+    if (this.inFlightGeneration === this.generation) return null
+    this.inFlightGeneration = this.generation
+    return this.generation
+  }
+
+  /** True only while `token` still belongs to the active generation. */
+  isCurrent(token: number): boolean {
+    return token === this.generation
+  }
+
+  /** Releases the slot only if `token` still owns it, returning whether `token` is still current. */
+  finish(token: number): boolean {
+    if (this.inFlightGeneration === token) {
+      this.inFlightGeneration = null
+    }
+    return token === this.generation
+  }
+}
