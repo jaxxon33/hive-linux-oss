@@ -68,7 +68,6 @@ const COMMANDS: Record<string, VoiceCommand['command']> = {
   snooze: 'snooze',
   stop: 'stop', cancel: 'stop', quit: 'stop', exit: 'stop', goodbye: 'stop',
 }
-const PRESETS: Record<string, SnoozePreset> = { hour: '1h', hours: '1h', '1h': '1h', tomorrow: 'tomorrow', monday: 'monday' }
 const SEND = new Set(['send', 'send it', 'send reply', 'send message', 'send it now', 'yes', 'yes send', 'yes send it',
   'yes please', 'yes please send it', 'yeah send it'])
 const CANCEL = new Set(['cancel', 'never mind', 'nevermind', 'stop', 'no'])
@@ -89,16 +88,40 @@ export function voiceCommand(text: string): VoiceCommand | null {
   const found = meanings(heard, COMMANDS)
   if (found.length !== 1) return null
   const [command] = found
-  if (command !== 'snooze') return { command }
-  const presets = meanings(heard, PRESETS)
-  return presets.length > 1 ? null : { command, preset: presets[0] ?? null }
+  // These two commands change a thread immediately. Match the whole request
+  // so a stray keyword in "don't settle" or "not tomorrow" cannot act.
+  if (command !== 'settle' && command !== 'snooze') return { command }
+  const request = withoutPlease(heard)
+  if (command === 'settle') {
+    return /^(settle|settled)( it| this| that| this one| that one| this thread| that thread)?$/.test(request)
+      ? { command } : null
+  }
+  if (!/^snooze( |$)/.test(request)) return null
+  const choice = snoozeChoiceWords(request)
+  if (!choice) return { command, preset: null }
+  const preset = presetFor(choice)
+  return preset ? { command, preset } : null
+}
+
+function withoutPlease(heard: string[]): string {
+  return heard.join(' ').replace(/^please /, '').replace(/ please$/, '')
 }
 
 /** The answer to "1 hour, tomorrow, or Monday?", or null. */
 export function snoozeChoice(text: string): SnoozePreset | null {
   const heard = words(text)
-  const found = heard.length <= 5 ? meanings(heard, PRESETS) : []
-  return found.length === 1 ? found[0] : null
+  return heard.length <= 5 ? presetFor(snoozeChoiceWords(withoutPlease(heard))) : null
+}
+
+function snoozeChoiceWords(request: string): string {
+  return request.replace(/^snooze( it| this| that)?( |$)/, '')
+}
+
+function presetFor(choice: string): SnoozePreset | null {
+  if (/^(for )?(1h|hour|(an|one|1) hour)$/.test(choice)) return '1h'
+  if (/^(until |till |for )?tomorrow$/.test(choice)) return 'tomorrow'
+  if (/^(until |till |for )?monday$/.test(choice)) return 'monday'
+  return null
 }
 
 /** The whole phrase must say send: "yes but change it" does not. */
