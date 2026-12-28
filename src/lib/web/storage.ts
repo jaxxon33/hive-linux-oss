@@ -75,7 +75,9 @@ export const drafts = {
         : [],
       attachments: Array.isArray(raw.attachments)
         ? raw.attachments.filter((a): a is StoredDraft['attachments'][number] =>
-          isPlainObject(a) && typeof a.url === 'string' && typeof a.name === 'string')
+          isPlainObject(a) && typeof a.url === 'string' && typeof a.name === 'string' &&
+          typeof a.type === 'string' && typeof a.sha256 === 'string' &&
+          typeof a.size === 'number' && Number.isSafeInteger(a.size) && a.size >= 0)
         : [],
       pending: isPendingEvent(raw.pending) ? raw.pending : null,
     }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { compose, imeta } from './relay'
 import { actions, drafts, forgetEverything } from './storage'
 
 const originalLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -83,5 +84,24 @@ describe('web storage guards', () => {
       attachments: [{ name: 'ok.png', url: 'https://example/ok.png', sha256: 'a', size: 1, type: 'image/png' }],
       pending: null,
     })
+  })
+
+  it('keeps usable attachments when another saved attachment is incomplete', () => {
+    const photo = { name: 'pic.png', url: 'https://example/pic.png', sha256: 'a'.repeat(64), size: 2, type: 'image/png' }
+    installMemoryStorage({
+      'hive.web.draft|partial': JSON.stringify({
+        text: 'Hello',
+        attachments: [
+          { name: 'broken', url: 'https://example/broken' },
+          { ...photo, type: 42 },
+          { ...photo, sha256: null },
+          { ...photo, size: -1 },
+          photo,
+        ],
+      }),
+    })
+    const draft = drafts.get('partial')
+    expect(compose(draft.text, draft.attachments)).toBe('Hello\n\n![pic.png](https://example/pic.png)')
+    expect(draft.attachments.map(imeta)).toEqual([imeta(photo)])
   })
 })
