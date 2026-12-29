@@ -131,6 +131,25 @@ describe('every app command has a web answer', () => {
   })
 })
 
+describe('pairing with blocked browser storage', () => {
+  it('reports a failed token save instead of claiming approval succeeded', async () => {
+    setSession(false)
+    vi.stubGlobal('fetch', async () => reply(200, { status: 'approved', token: 'test-device-token' }))
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => { throw new DOMException('Full', 'QuotaExceededError') },
+    })
+    await expect(invoke('pairing_poll', { deviceCode: 'example' })).rejects.toMatchObject({ kind: 'storage' })
+  })
+
+  it('reports an explicit disconnect that could not clear the token', async () => {
+    vi.stubGlobal('localStorage', {
+      removeItem: () => { throw new DOMException('Denied', 'SecurityError') },
+    })
+    await expect(invoke('unpair_local')).rejects.toMatchObject({ kind: 'storage' })
+  })
+})
+
 describe('messages', () => {
   it('signs a reply for the relay and clears the draft', async () => {
     await invoke('draft_save', { channelId: CHANNEL, rootId: ROOT, text: 'Ship', recipients: [AGENT] })

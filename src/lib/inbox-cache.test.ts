@@ -40,4 +40,31 @@ describe('saved inbox', () => {
     clearInbox(s)
     expect(loadInbox(s, 'k1', NOW)).toBeNull()
   })
+
+  it('caps saved threads and trims progressively when storage quota is tight', () => {
+    const bigThreads = Array.from({ length: 300 }, (_, i) => ({
+      rootId: `r${i}`,
+      channelId: 'c1',
+      channelName: 'general',
+      snippet: 'x'.repeat(80),
+      lastAt: '2026-12-26T00:00:00Z',
+      count: 1,
+      status: 'waiting' as const,
+    }))
+    let savedValue: string | null = null
+    const tightStorage = {
+      getItem: () => savedValue,
+      setItem: (_k: string, v: string) => {
+        if (v.length > 20_000) throw new Error('QuotaExceededError')
+        savedValue = v
+      },
+      removeItem: () => { savedValue = null },
+    }
+    const payload = { threads: bigThreads } as unknown as Parameters<typeof saveInbox>[2]
+    saveInbox(tightStorage, 'k1', payload, 1_000)
+    const loaded = loadInbox(tightStorage, 'k1', 1_000)
+    expect(loaded).not.toBeNull()
+    expect(loaded!.payload.threads.length).toBeLessThanOrEqual(80)
+    expect(loaded!.payload.threads.length).toBeGreaterThan(0)
+  })
 })
