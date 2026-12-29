@@ -1,6 +1,6 @@
 // Ported from the iPhone app's VoiceConversationTests.swift.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { saysSend, voiceCommand, VoiceConversation, type VoiceEffect } from './conversation'
+import { saysSend, snoozeChoice, voiceCommand, VoiceConversation, type VoiceEffect } from './conversation'
 import type { VoiceItem } from './report'
 
 const item = (rootId: string, more: Partial<VoiceItem> = {}): VoiceItem => ({
@@ -91,6 +91,33 @@ describe('report and navigation', () => {
 })
 
 describe('settle and snooze', () => {
+  it.each(["don't settle", 'not settled', 'please do not snooze tomorrow', 'snooze two hours', 'snooze for half an hour'])(
+    'does not act on "%s"', (text) => {
+      start(item('a'))
+      say(text)
+      expect(acts()).toEqual([])
+      expect(listening().mode).toBe('command')
+    })
+
+  it.each(['not tomorrow', 'cancel Monday', 'two hours', 'one hour or tomorrow'])(
+    'drops an unclear snooze choice "%s"', (text) => {
+      start(item('a'))
+      say('snooze')
+      say(text)
+      expect(acts()).toEqual([])
+      expect(listening().mode).toBe('command')
+    })
+
+  it('still understands polite requests and a specific snooze choice', () => {
+    expect(snoozeChoice('snooze tomorrow')).toBe('tomorrow')
+    expect(voiceCommand('Please settle this one.')).toEqual({ command: 'settle' })
+    expect(voiceCommand('Snooze it until Monday, please.')).toEqual({ command: 'snooze', preset: 'monday' })
+    start(item('a'))
+    say('snooze')
+    say('for 1 hour please')
+    expect(acts()[0].preset).toBe('1h')
+  })
+
   it('asks once, and the item goes only when the server confirms', () => {
     start(item('a'), item('b'))
     say('settle')
