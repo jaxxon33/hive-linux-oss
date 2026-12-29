@@ -12,7 +12,7 @@
 <Modal title={provider ? providerTitle(provider) : 'Quota'} onclose={() => (hive.modal = null)}>
   {#if provider}
     <div class="muted">{provider.scope}</div>
-    {#if exhausted(provider, hive.now)}<div class="error">Quota exhausted</div>{/if}
+    {#if exhausted(provider, hive.now)}<div class="error" role="alert">Quota exhausted</div>{/if}
     {#each provider.metrics as metric}
       {@const used = usedPercent(metric)}
       {@const p = pace(metric, hive.now)}
@@ -20,7 +20,7 @@
       <div class="card">
         <div>{metric.label} · {formatMetric(metric)}</div>
         {#if used !== null}
-          <div class="bar">
+          <div class="bar" role="progressbar" aria-label={metric.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}>
             <span style="width:{used}%;background:{levelColour(lvl)}"></span>
             {#if p}<i style="left:calc({p.elapsed}% - 1px)"></i>{/if}
           </div>
