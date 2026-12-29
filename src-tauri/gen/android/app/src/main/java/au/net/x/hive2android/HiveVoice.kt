@@ -127,6 +127,7 @@ class HiveVoice(private val activity: Activity, private val page: WebView) {
 
   // ---- the phone's audio ----
 
+  private val callCheck = Runnable { if (inCall()) interrupted() }
   private val focusChanged = AudioManager.OnAudioFocusChangeListener { change ->
     if (change != AudioManager.AUDIOFOCUS_LOSS && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) return@OnAudioFocusChangeListener
     if (listening == null) interrupted()
@@ -134,7 +135,8 @@ class HiveVoice(private val activity: Activity, private val page: WebView) {
       // The recognizer may take the focus itself. A call is told apart by the
       // phone's mode, which can change a moment later.
       focused = false
-      main.postDelayed({ if (inCall()) interrupted() }, 700)
+      main.removeCallbacks(callCheck)
+      main.postDelayed(callCheck, 700)
     }
   }
   private var focused = false
@@ -184,6 +186,7 @@ class HiveVoice(private val activity: Activity, private val page: WebView) {
   fun end() = onMain { close() }
 
   private fun close() {
+    main.removeCallbacks(callCheck)
     cancel()
     hush()
     if (!active) return
@@ -203,6 +206,7 @@ class HiveVoice(private val activity: Activity, private val page: WebView) {
   fun destroy() {
     close()
     forgetEngine()
+    main.removeCallbacksAndMessages(null)
   }
 
   // ---- reading aloud ----

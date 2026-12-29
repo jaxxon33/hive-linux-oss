@@ -21,6 +21,8 @@ class MainActivity : TauriActivity() {
   // Back goes up one level in Hive, not back through web history (see onWebViewCreate).
   override val handleBackNavigation: Boolean = false
 
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var openRetry: Runnable? = null
   private var webView: WebView? = null
   private var voice: HiveVoice? = null
   /** The page function (and its arguments) a notification, link or share asked for, until the web app takes it. */
@@ -69,7 +71,11 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    openRetry?.let { mainHandler.removeCallbacks(it) }
+    openRetry = null
     voice?.destroy()
+    voice = null
+    webView = null
     super.onDestroy()
   }
 
@@ -126,21 +132,40 @@ class MainActivity : TauriActivity() {
     deliverOpen(0)
   }
 
+  private fun scheduleOpenRetry(attempt: Int) {
+    openRetry?.let { mainHandler.removeCallbacks(it) }
+    openRetry = null
+    if (isFinishing || isDestroyed || attempt >= 40) return
+    val task = Runnable {
+      openRetry = null
+      deliverOpen(attempt + 1)
+    }
+    openRetry = task
+    mainHandler.postDelayed(task, 250)
+  }
+
   // App.svelte sets these functions once it has loaded, so retry
   // for a few seconds after a cold start.
   private fun deliverOpen(attempt: Int) {
+    if (isFinishing || isDestroyed) return
     val request = pendingOpen ?: return
     val view = webView
     if (view == null) {
-      if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
+      scheduleOpenRetry(attempt)
       return
     }
     val (function, args) = request
     view.evaluateJavascript("window.$function ? window.$function($args) : false") { done ->
+      if (isFinishing || isDestroyed) return@evaluateJavascript
       // A newer request may have replaced this one; it has its own retries.
       if (pendingOpen !== request) return@evaluateJavascript
-      if (done == "true") pendingOpen = null
-      else if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
+      if (done == "true") {
+        openRetry?.let { mainHandler.removeCallbacks(it) }
+        openRetry = null
+        pendingOpen = null
+      } else {
+        scheduleOpenRetry(attempt)
+      }
     }
   }
 
@@ -156,8 +181,9 @@ class MainActivity : TauriActivity() {
     voice = HiveVoice(this, webView).also { webView.addJavascriptInterface(it, "__hiveVoice") }
     val callback = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        if (isFinishing || isDestroyed) return
         webView.evaluateJavascript("window.__hiveBack ? window.__hiveBack() : false") { handled ->
-          if (handled != "true") {
+          if (handled != "true" && !isFinishing && !isDestroyed) {
             isEnabled = false
             onBackPressedDispatcher.onBackPressed()
             isEnabled = true
