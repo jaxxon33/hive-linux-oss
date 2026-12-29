@@ -159,6 +159,20 @@ try {
   await input('[aria-label="Model ID"]','my-model')
   assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Create agent').disabled`),true)
   await evaluate(`(()=>{const box=[...document.querySelectorAll('input[type="checkbox"]')].find(el=>el.parentElement.textContent.includes('allow this provider'));box.click()})()`)
+  // A storage failure must not turn an unsaved request into a one-click retry.
+  await cdp('Emulation.setDeviceMetricsOverride',{width:360,height:740,deviceScaleFactor:1,mobile:true})
+  await evaluate(`(()=>{const set=Storage.prototype.setItem;fixture.restore=()=>{Storage.prototype.setItem=set}
+    Storage.prototype.setItem=function(key,value){
+      if(key.startsWith('hive.hosted.create|')) throw new DOMException('Full','QuotaExceededError')
+      return set.call(this,key,value)
+    }})()`)
+  await clickText('Create agent')
+  await until(`document.body.innerText.includes('No request was sent') || document.body.innerText.includes('Resume creation')`)
+  assert.equal(await evaluate(`document.body.innerText.includes('Resume creation')`),false)
+  assert.equal(await evaluate('fixture.creates'),0)
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Agent name"]').value`),'My helper')
+  await evaluate('fixture.restore()')
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:1000,deviceScaleFactor:1,mobile:false})
   await clickText('Create agent')
   await until(`document.body.innerText.includes('Resume creation')`)
   assert.equal(await evaluate('fixture.creates'),1)

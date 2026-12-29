@@ -72,8 +72,14 @@
   async function create() {
     if (!pending) {
       if (!consent || !chosen || !name.trim() || !model.trim()) throw new Error('Check the agent details and provider consent.')
-      pending = { requestId: crypto.randomUUID(), name: name.trim(), instructions, providerId, model: model.trim() }
-      localStorage.setItem(draftKey(), JSON.stringify(pending))
+      const draft = { requestId: crypto.randomUUID(), name: name.trim(), instructions, providerId, model: model.trim() }
+      // Only offer Resume once the request ID will survive a reload.
+      try {
+        localStorage.setItem(draftKey(), JSON.stringify(draft))
+      } catch {
+        throw new Error('No request was sent. Allow local storage or free up space, then try again.')
+      }
+      pending = draft
     }
     const agent = await api.hosted<HostedAgent>('POST', 'agents', pending)
     await api.authorizeAgent(agent.id)
