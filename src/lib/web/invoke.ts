@@ -103,6 +103,7 @@ function thread(a: Args) {
 function search(a: Args) {
   const q = a.query.trim()
   if ([...q].length < 2) return { items: [] }
+  if (a.root && !hex64(a.root)) throw invalid('Invalid thread id.')
   return get(`/api/search?${query(a.root ? { q, root: a.root } : { q })}`)
 }
 
