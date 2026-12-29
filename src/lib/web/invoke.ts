@@ -249,7 +249,9 @@ const commands: Record<string, (args: Args) => unknown> = {
   device_status: deviceStatus,
   pairing_start: a => post('/api/auth/device', { action: 'start', label: a.label }),
   pairing_poll: pairingPoll,
-  unpair_local: () => deviceToken.clear(),
+  unpair_local: () => {
+    if (!deviceToken.clear()) throw failure('storage', 'This browser could not remove the pairing. Revoke access from a signed-in Hive app.')
+  },
   devices_preview: a => get(`/api/auth/devices?pair=${pairCode(a.code)}`),
   devices_list: () => get('/api/auth/devices'),
   devices_approve: devicesApprove,

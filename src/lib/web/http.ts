@@ -26,14 +26,15 @@ export const deviceToken = {
     try {
       localStorage.setItem(TOKEN, token)
     } catch {
-      /* storage unavailable */
+      throw failure('storage', 'This browser could not save the pairing. Allow site storage or free up space, then get a new code.')
     }
   },
   clear: () => {
     try {
       localStorage.removeItem(TOKEN)
+      return true
     } catch {
-      /* storage unavailable */
+      return false
     }
   },
 }
