@@ -39,22 +39,3 @@
     <div class="body">{@render children()}</div>
   </div>
 </div>
-
-<style>
-  .backdrop {
-    position: fixed; inset: 0; background: rgba(0, 0, 0, .55);
-    display: grid; place-items: center; padding: 20px; z-index: 40;
-  }
-  .sheet {
-    width: min(640px, 100%); max-height: 85vh; display: grid; grid-template-rows: auto 1fr;
-    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-    overflow: hidden;
-  }
-  .sheet.wide { width: min(1100px, 100%); max-height: 92vh; }
-  header {
-    display: flex; align-items: center; gap: 8px; padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
-  }
-  h2 { margin: 0; font-size: 1rem; margin-right: auto; }
-  .body { padding: 14px; overflow: auto; }
-</style>
