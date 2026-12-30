@@ -327,8 +327,9 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v12H3zM9 20h6M12 16v4" /></svg>
       </button>
     {/if}
-    {#if hive.displays?.displays.length}
-      <button class="btn tvs" class:held={hive.displays.displays.some((d) => d.showing)} aria-label="TVs" title="TVs" data-testid="displays-open" onclick={() => hive.go({ name: 'displays' })}><TvIcon /></button>
+    <!-- Also before this device is allowed: that screen says how to allow it. -->
+    {#if hive.displayAccess !== 'none'}
+      <button class="btn tvs" class:held={hive.displays?.displays.some((d) => d.showing)} aria-label="TVs" title="TVs" data-testid="displays-open" onclick={() => hive.go({ name: 'displays' })}><TvIcon /></button>
     {/if}
     <div class="tabs" role="tablist" aria-label="Projects" bind:this={tabs}>
       {#each channels as c, i (c.channelId)}
