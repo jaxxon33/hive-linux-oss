@@ -129,6 +129,24 @@ try {
   await until(`[...document.querySelectorAll('.shots img')].some(i => i.naturalWidth > 0)`, 'a picture')
   await present('[data-testid=drive-video-play]')
   await shot('web-03-thread')
+  // Escape should close the sheet without also navigating away from the thread.
+  for (const width of [360, 1200]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: width === 360 })
+    await click('[data-testid=thread-search]')
+    await present('.sheet[role=dialog]')
+    const sheet = await evaluate(`(() => {
+      const dialog = document.querySelector('.sheet[role=dialog]')
+      const rect = dialog.getBoundingClientRect()
+      return { background: getComputedStyle(dialog).backgroundColor, fits: rect.left >= 0 && rect.right <= innerWidth }
+    })()`)
+    assert.notEqual(sheet.background, 'rgba(0, 0, 0, 0)', 'modal must have a visible background')
+    assert.ok(sheet.fits, 'modal must fit the viewport')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await until(`!document.querySelector('.backdrop')`)
+    assert.equal(await evaluate('location.hash'), `#thread=${LONG}`)
+  }
+  passed('search is readable on phone and desktop and Escape closes only the dialog')
+
   await evaluate('history.back()')
   await present('.project[aria-label="#buzz-ui"]')
   assert.equal(await evaluate('location.pathname + location.hash'), '/hive/')

@@ -6,7 +6,9 @@ import com.google.firebase.messaging.RemoteMessage
 /** Receives hive-api's FCM data messages and new FCM tokens. */
 class HiveMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
-    if (message.data.isNotEmpty()) HivePush.show(this, message.data)
+    if (message.data.isEmpty()) return
+    HivePush.show(this, message.data)
+    NeedsYouWidget.refresh(this)
   }
 
   // Runs on a background thread, so registering here may block.

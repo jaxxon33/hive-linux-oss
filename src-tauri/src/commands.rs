@@ -345,6 +345,15 @@ pub fn draft_clear_pending(
 }
 
 #[tauri::command]
+pub fn pending_answers(
+    core: Ctx,
+    channel_id: String,
+    root_id: String,
+) -> std::collections::BTreeMap<String, String> {
+    core.pending_answers(&channel_id, &root_id)
+}
+
+#[tauri::command]
 pub async fn send_message(
     core: Ctx<'_>,
     channel_id: String,

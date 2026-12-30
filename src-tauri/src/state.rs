@@ -7,6 +7,7 @@ use nostr::Event;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
@@ -19,7 +20,7 @@ pub struct Paths {
 /// The app's private writable directory is `/data/data/<package>`, and the first
 /// NUL-separated token of `/proc/self/cmdline` is exactly that package name.
 /// Returns None on desktop (cmdline is a path without a dot, or unreadable).
-fn android_private_dir() -> Option<PathBuf> {
+pub(crate) fn android_private_dir() -> Option<PathBuf> {
     let cmdline = std::fs::read("/proc/self/cmdline").ok()?;
     let pkg = String::from_utf8_lossy(cmdline.split(|b| *b == 0).next()?).into_owned();
     if pkg.contains('.') && !pkg.contains('/') {
@@ -165,6 +166,19 @@ impl LocalState {
         self.read(|s| s.drafts.get(key).cloned().unwrap_or_default())
     }
 
+    /// The text of each signed, unconfirmed message under `prefix`, by the rest of its key.
+    pub fn pending_content(&self, prefix: &str) -> BTreeMap<String, String> {
+        self.read(|s| {
+            s.drafts
+                .iter()
+                .filter_map(|(key, draft)| {
+                    let rest = key.strip_prefix(prefix)?;
+                    Some((rest.to_string(), draft.pending.as_ref()?.content.clone()))
+                })
+                .collect()
+        })
+    }
+
     pub fn put_draft(&self, key: &str, draft: Draft) -> Result<()> {
         self.edit(|s| {
             if draft == Draft::default() {
@@ -276,28 +290,38 @@ fn read_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
-/// Atomic write (temp file + rename), mode 0600 in a 0700 directory.
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Atomic write (unique temp file + fsync + rename), mode 0600 in a 0700 directory.
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let dir = path
         .parent()
         .ok_or_else(|| AppError::storage("no parent directory"))?;
+    let stem = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state.json");
     std::fs::create_dir_all(dir).map_err(AppError::storage)?;
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    let tmp = path.with_extension("json.tmp");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{stem}.{}.{seq}.tmp", std::process::id()));
     let bytes = serde_json::to_vec_pretty(value).map_err(AppError::storage)?;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&tmp)
         .map_err(AppError::storage)?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(AppError::storage)?;
-    std::fs::rename(&tmp, path).map_err(AppError::storage)
+    let write_res = file.write_all(&bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let write_res = write_res.and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(AppError::storage(err));
+    }
+    Ok(())
 }
 
 /// A server address must be an http(s) URL with a host. Trailing slashes and
@@ -456,5 +480,25 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json, r#"{"serverUrl":"https://x"}"#);
+    }
+
+    #[test]
+    fn failed_write_cleans_up_temp_file_and_preserves_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("config.json");
+        // Replacing target with a directory forces rename() to fail.
+        std::fs::create_dir(&target).unwrap();
+        let err = write_json(
+            &target,
+            &Config {
+                server_url: "https://a.example".into(),
+            },
+        );
+        assert!(err.is_err());
+        let entries: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["config.json".to_string()]);
     }
 }

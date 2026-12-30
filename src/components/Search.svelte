@@ -70,7 +70,7 @@
 
 <Modal title={rootId ? 'Search this thread' : 'Search'} onclose={() => (hive.modal = null)}>
   <input
-    type="text"
+    type="search"
     placeholder="Search messages"
     bind:value={query}
     bind:this={field}
@@ -81,18 +81,18 @@
   {#if error}
     <div class="error" role="alert">{error}</div>
   {:else if searching}
-    <div class="muted">Searching…</div>
+    <div class="muted" role="status" aria-live="polite">Searching…</div>
   {:else if trimmed.length < 2}
     <div class="muted">Type at least two letters.</div>
   {:else if hits.length === 0}
-    <div class="muted">No matches.</div>
+    <div class="muted" role="status" aria-live="polite">No matches.</div>
   {/if}
   {#if !searching}
   {#if !inThread}
     {#each flat as hit (hit.eventId)}
-      <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+      <button type="button" class="card link search-hit" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
         <span class="muted small">#{hit.channelName} · {hit.label} · {relative(hit.createdAt, hive.now)}</span>
-        <span>{hit.snippet}</span>
+        <span class="search-snippet">{hit.snippet}</span>
       </button>
     {/each}
   {:else}
@@ -100,9 +100,9 @@
       <section class="search-group">
         <h3 class="muted small">{group.name}</h3>
         {#each group.hits as hit (hit.eventId)}
-          <button class="card link" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
+          <button type="button" class="card link search-hit" data-testid="search-hit-{hit.eventId}" onclick={() => hive.openSearchHit(hit)}>
             <span class="muted small">{hit.label} · {relative(hit.createdAt, hive.now)}</span>
-            <span>{hit.snippet}</span>
+            <span class="search-snippet">{hit.snippet}</span>
           </button>
         {/each}
       </section>

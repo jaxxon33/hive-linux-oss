@@ -11,7 +11,7 @@ use nostr::Keys;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 use url::Url;
 use zeroize::Zeroizing;
@@ -1056,16 +1056,24 @@ impl Core {
     }
 
     /// Saves the original image to ~/Pictures/Hive and returns the saved path.
+    /// Android apps cannot write there: the image goes to the app's cache and
+    /// the name comes back, for HivePhone.kt to put in the gallery or share.
     pub async fn media_save(&self, root: &str, media_url: &str) -> Result<String> {
         let bytes = self.media(root, media_url, false).await?;
-        let dir = dirs::picture_dir()
-            .or_else(dirs::home_dir)
-            .ok_or_else(|| AppError::storage("no Pictures folder"))?
-            .join("Hive");
+        let name = saved_photo_name(media_url);
+        let dir = photo_dir().ok_or_else(|| AppError::storage("no Pictures folder"))?;
+        if cfg!(target_os = "android") {
+            // Only the latest one is needed.
+            let _ = std::fs::remove_dir_all(&dir);
+        }
         std::fs::create_dir_all(&dir).map_err(AppError::storage)?;
-        let path = dir.join(saved_photo_name(media_url));
+        let path = dir.join(&name);
         std::fs::write(&path, bytes).map_err(AppError::storage)?;
-        Ok(path.display().to_string())
+        Ok(if cfg!(target_os = "android") {
+            name
+        } else {
+            path.display().to_string()
+        })
     }
 
     // ---- device pairing ------------------------------------------------
@@ -1366,6 +1374,13 @@ impl Core {
         draft.pending = None;
         self.local.put_draft(&key, draft.clone())?;
         Ok(draft)
+    }
+
+    /// Answers to a thread's questions that were signed but never confirmed, by
+    /// question id. After a restart the page offers to send them again.
+    pub fn pending_answers(&self, channel_id: &str, root_id: &str) -> BTreeMap<String, String> {
+        let prefix = format!("{}|req|", self.draft_key(channel_id, Some(root_id)));
+        self.local.pending_content(&prefix)
     }
 
     pub(crate) fn begin(&self, key: &str) -> Result<InflightGuard<'_>> {
@@ -1990,6 +2005,19 @@ pub fn check_settlement(request: &Value, response: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn photo_dir() -> Option<std::path::PathBuf> {
+    // The folder name is HivePhone.kt's `photo`.
+    crate::state::android_private_dir().map(|dir| dir.join("cache/hive-photos"))
+}
+
+#[cfg(not(target_os = "android"))]
+fn photo_dir() -> Option<std::path::PathBuf> {
+    dirs::picture_dir()
+        .or_else(dirs::home_dir)
+        .map(|dir| dir.join("Hive"))
 }
 
 /// Relay media is named `<sha256>.<ext>`; keep only safe characters of the last path segment.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import Modal from './Modal.svelte'
   import { hive } from '../lib/store.svelte'
   import { api, errorMessage } from '../lib/api'
@@ -11,11 +11,12 @@
 
   let { existing = null, onclose, onsaved }: { existing?: Routine | null; onclose: () => void; onsaved: () => void } = $props()
 
-  let channelId = $state(existing?.channelId ?? '')
+  const initial = untrack(() => existing)
+  let channelId = $state(initial?.channelId ?? '')
   let agentPubkey = $state('')
   let task = $state('')
-  let name = $state(existing?.name ?? '')
-  let schedule = $state<RoutineSchedule>(parseSchedule(existing?.description) ?? defaultSchedule())
+  let name = $state(initial?.name ?? '')
+  let schedule = $state<RoutineSchedule>(parseSchedule(initial?.description) ?? defaultSchedule())
   let members = $state<Member[]>([])
   /** Agents the server knows (its directory); members with the bot role count too. */
   let directoryAgents = $state<Set<string>>(new Set())

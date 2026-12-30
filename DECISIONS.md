@@ -145,3 +145,41 @@ signature to the server and relay. The session is an HttpOnly cookie. The one
 credential scripts can read is the device token of a browser that was paired
 instead: it is scoped, revocable in Paired devices, and the page's content
 policy allows no outside script.
+
+## Android phone features
+
+The page talks to Android through one object, `window.__hivePhone` (`HivePhone.kt`,
+typed in `src/lib/phone.ts`). It never receives the signing key, device token or
+draft text; Kotlin reads the token itself for push and the widget, as it already
+did for the notification buttons.
+
+`SendNudge.kt` decides the "not sent" notice natively, because Android may stop
+the page's timers as soon as Hive leaves the screen. A failed send says "not
+sent". A reply that is merely late says "not confirmed", since the relay may
+already have the message. A notice from a process Android has killed cannot
+appear; the saved answer is offered again when its thread is opened.
+
+Links are handled by an intent filter that is not `BROWSABLE`, so a web page
+cannot open Hive on something. Shared text goes through the project chooser and
+the composer, and is never sent by itself. Android redelivers the last intent
+when Hive is reopened from Recents; that copy is ignored.
+
+The widget keeps the last inbox in the app's private files and marks it out of
+date rather than showing an old count as current. Unpairing removes it.
+
+## Android voice
+
+`HiveVoice.kt` (`window.__hiveVoice`) only listens and speaks. What to say, what a
+command means and when to send are decided in `src/lib/voice/`, which has no
+Android in it and is tested on its own.
+
+Speech is recognised on the device only (`createOnDeviceSpeechRecognizer`), so
+voice needs Android 12 and an installed language. There is no fall back to a
+network recognizer: Hive says it cannot listen instead.
+
+A spoken reply is read back and sent only on "send". Words that are not a clear
+command are asked again, never guessed. Settle and snooze check that the thread
+has not moved on since it was read out, as the buttons do.
+
+One thing holds the microphone or speaker at a time. Losing audio focus, a phone
+call or leaving Hive ends it, and words already heard stay in the composer.

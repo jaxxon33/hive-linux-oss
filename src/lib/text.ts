@@ -149,6 +149,13 @@ export function composeQuickPrompt(text: string, recipientTitles: readonly strin
   return `${trimmedEnd} ${prompt}`
 }
 
+/** False for a draft that is only the names of its recipients, which is not worth keeping (like the iPhone app). */
+export function hasMessageContent(text: string, recipientTitles: readonly string[]): boolean {
+  let rest = text
+  for (const title of [...recipientTitles].sort((a, b) => b.length - a.length)) if (title) rest = rest.replaceAll(`@${title}`, '')
+  return rest.trim() !== ''
+}
+
 /** Enter sends; Shift-Enter or any other modifier keeps the new line, and so does Enter while an
  * input method is composing (2026-10-15). */
 export function enterSends(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'>): boolean {

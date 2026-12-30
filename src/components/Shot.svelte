@@ -31,6 +31,7 @@
   import { errorMessage } from '../lib/api'
   import Modal from './Modal.svelte'
   import ZoomImage from './ZoomImage.svelte'
+  import { phone } from '../lib/phone'
 
   const openedConnection = hive.connectionEpoch
   let { rootId, url }: { rootId: string; url: string } = $props()
@@ -42,13 +43,22 @@
   let saving = $state(false)
   let saved = $state<string | null>(null)
 
-  async function save() {
+  async function save(share = false) {
     saving = true
+    saved = null
     try {
       if (openedConnection !== hive.connectionEpoch || hive.switching) throw new Error('The server changed.')
-      saved = `Saved to ${await api.mediaSave(rootId, url)}`
+      const where = await api.mediaSave(rootId, url)
+      const android = phone()
+      if (share) {
+        if (!android?.sharePhoto(where)) throw new Error('this phone could not open the photo.')
+      } else {
+        const folder = android ? android.savePhoto(where) : where
+        if (!folder) throw new Error('this phone did not accept the photo. Try Share.')
+        saved = `Saved to ${folder}`
+      }
     } catch (e) {
-      saved = `Couldn't save: ${errorMessage(e)}`
+      saved = `Couldn't ${share ? 'share' : 'save'}: ${errorMessage(e)}`
     }
     saving = false
   }
@@ -88,7 +98,8 @@
       {#if hive.displays?.displays.length}
         <button class="btn" data-testid="image-on-tv" onclick={() => { full = null; hive.modal = { kind: 'tv', rootId, items: [{ kind: 'image', url, label: 'Picture' }] } }}>Show on TV</button>
       {/if}
-      <button class="btn" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+      {#if phone()}<button class="btn" data-testid="share-photo" onclick={() => save(true)} disabled={saving}>Share</button>{/if}
+      <button class="btn" onclick={() => save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     {/snippet}
     {#if saved}<p class="muted">{saved}</p>{/if}
     <div class="lightbox"><ZoomImage src={full} alt="Screenshot" /></div>

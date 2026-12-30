@@ -11,9 +11,11 @@ import { channelStats, channelTitle, deckQueue, isFresh, nextThread, sortChannel
 import { gx10Known, usageEnabled } from './usage'
 import { quotaFor, tileRing } from './agent-ring'
 import { whileVisible } from './visibility'
+import { TelemetryFlightGuard, nextTelemetryDelay, shouldFetchVersion } from './telemetry-poll'
 import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
+import { needsYouSnapshot, phone } from './phone'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -32,8 +34,11 @@ export type Route =
   | { name: 'deck' }
 
 export type Modal =
-  | { kind: 'newThread' }
-  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean }
+  /** `shared`: text another app shared, to start the message with. */
+  | { kind: 'newThread'; shared?: string }
+  /** `dictate`: open listening. */
+  | { kind: 'composer'; channelId: string; rootId: string | null; recipient?: string; isDm?: boolean; shared?: string; dictate?: boolean }
+  | { kind: 'talk' }
   | { kind: 'newProject'; hostedAgents?: { pubkey: string; name: string }[] }
   | { kind: 'newDM' }
   | { kind: 'canvas'; channelId: string }
@@ -157,7 +162,10 @@ class Hive {
   focusRequest = $state<{ rootId: string; eventId: string } | null>(null)
 
   private pollTimer: ReturnType<typeof setInterval> | undefined
-  private telemetryTimer: ReturnType<typeof setInterval> | undefined
+  private telemetryTimer: ReturnType<typeof setTimeout> | undefined
+  private telemetryGuard = new TelemetryFlightGuard()
+  private telemetryFailures = 0
+  private versionFetchedAt: number | null = null
   private clock: ReturnType<typeof setInterval> | undefined
   private config: { value: ChatConfig; at: number } | null = null
 
@@ -313,11 +321,26 @@ class Hive {
 
   start() {
     this.stop()
+    this.telemetryFailures = 0
+    this.versionFetchedAt = null
     void this.refresh()
     void this.refreshTelemetry()
     void this.followChanges(this.activityGeneration)
     this.pollTimer = setInterval(whileVisible(document, () => void this.refresh()), 60_000)
-    this.telemetryTimer = setInterval(whileVisible(document, () => void this.refreshTelemetry()), 10_000)
+    this.scheduleTelemetry()
+  }
+
+  private scheduleTelemetry() {
+    clearTimeout(this.telemetryTimer)
+    if (!this.server || this.switching) return
+    const delay = nextTelemetryDelay(this.telemetryFailures)
+    this.telemetryTimer = setTimeout(() => {
+      if (!document.hidden && this.server && !this.switching) {
+        void this.refreshTelemetry()
+      } else {
+        this.scheduleTelemetry()
+      }
+    }, delay)
   }
 
   /** The window is shown again: refresh what the paused timers skipped. */
@@ -325,6 +348,7 @@ class Hive {
     if (document.hidden) return
     this.now = Date.now()
     if (!this.server || this.switching) return
+    this.telemetryFailures = 0
     void this.refresh()
     void this.refreshTelemetry()
   }
@@ -336,7 +360,9 @@ class Hive {
     this.activityGeneration++
     this.workingActivity = null
     clearInterval(this.pollTimer)
-    clearInterval(this.telemetryTimer)
+    this.telemetryGuard.invalidate()
+    clearTimeout(this.telemetryTimer)
+    this.telemetryTimer = undefined
   }
 
   connectionEpoch = $state(0)
@@ -370,6 +396,7 @@ class Hive {
     this.payload = null
     this.inboxSavedAt = null
     clearInbox(localStorage)
+    phone()?.needsYou('')
     this.usage = null
     this.usageOn = false
     this.agentTiles = null
@@ -397,22 +424,41 @@ class Hive {
   }
 
   async refreshTelemetry() {
-    // Telemetry failures must not stop projects or threads from loading.
+    if (!this.server || this.switching) return
+    // Connection-scoped single-flight guard: slow links never pile up overlapping
+    // polls, and a slow request from an old server can never block or cancel a new one.
+    const flightToken = this.telemetryGuard.tryStart()
+    if (flightToken === null) return
     const epoch = this.connectionEpoch
-    const quotas = usageEnabled(await this.chatConfig())
-    const [usage, agentTiles, gx10, backend] = await Promise.all([
-      quotas ? api.usage().catch(() => null) : null,
-      api.agentTiles().catch(() => null),
-      api.gx10().catch(() => null),
-      api.version().catch(() => null),
-    ])
-    if (epoch !== this.connectionEpoch || this.switching) return
-    this.usageOn = quotas
-    this.usage = usage
-    this.agentTiles = agentTiles
-    this.gx10 = gx10
-    this.hasGx10 = gx10Known(localStorage, this.server, gx10)
-    if (backend) this.backend = backend
+    try {
+      // Telemetry failures must not stop projects or threads from loading.
+      const quotas = usageEnabled(await this.chatConfig())
+      const now = Date.now()
+      const fetchVersion = shouldFetchVersion(this.versionFetchedAt, now)
+      const [usage, agentTiles, gx10, backend] = await Promise.all([
+        quotas ? api.usage().catch(() => null) : null,
+        api.agentTiles().catch(() => null),
+        api.gx10().catch(() => null),
+        fetchVersion ? api.version().catch(() => null) : null,
+      ])
+      if (epoch !== this.connectionEpoch || !this.telemetryGuard.isCurrent(flightToken) || this.switching) return
+      const anyOk = Boolean(usage || agentTiles || gx10 || backend)
+      this.telemetryFailures = anyOk ? 0 : this.telemetryFailures + 1
+      this.usageOn = quotas
+      this.usage = usage
+      this.agentTiles = agentTiles
+      this.gx10 = gx10
+      this.hasGx10 = gx10Known(localStorage, this.server, gx10)
+      if (backend) {
+        this.backend = backend
+        this.versionFetchedAt = now
+      }
+    } finally {
+      const stillCurrent = this.telemetryGuard.finish(flightToken)
+      if (stillCurrent && epoch === this.connectionEpoch && this.server && !this.switching) {
+        this.scheduleTelemetry()
+      }
+    }
   }
 
   async refreshAfterSend(rootId: string, eventId: string) {
@@ -445,6 +491,7 @@ class Hive {
       this.refused = false
       const viewingRootId = this.route.name === 'thread' ? this.route.rootId : null
       feedback.observeTriage(payload.threads, viewingRootId)
+      phone()?.needsYou(needsYouSnapshot(payload, Date.now()))
       void this.keepInbox(epoch, payload)
     } catch (e) {
       if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
@@ -452,6 +499,7 @@ class Hive {
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
         this.refused = true
+        phone()?.needsYou('')
         trace.clear()
         this.forgetSavedInbox()
       } else void this.keepInbox(epoch, null)

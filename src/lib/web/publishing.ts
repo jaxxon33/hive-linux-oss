@@ -49,6 +49,9 @@ export function draftClearPending(a: Args): Draft {
   return draft
 }
 
+/** Answers signed for a question but not confirmed, by question id. */
+export const pendingAnswers = (a: Args): Record<string, string> => drafts.pendingFor(`${draftKey(a.channelId, a.rootId)}|req|`)
+
 export const attachmentUpload = (a: Args): Promise<Draft> => {
   const key = draftKey(a.channelId, a.rootId)
   return once(`send|${key}`, async () => {

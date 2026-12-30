@@ -133,6 +133,15 @@ describe('feedback-policy preferences and gate', () => {
     expect(cueHapticKind('done')).toBeNull()
   })
 
+  it('keeps everything but the listening buzz quiet while Hive uses voice', () => {
+    const cues = ['sent', 'needsYou', 'voiceStart', 'voiceStop'] as const
+    const gate = (isVoiceActive: boolean) => cues.map((cue) => evaluateFeedbackGate({
+      cue, soundsEnabled: true, hapticsEnabled: true, isForeground: true, supportsHaptics: true, isVoiceActive,
+    })).map(({ playSound, haptic }) => `${playSound} ${haptic}`)
+    expect(gate(true)).toEqual(['false null', 'false null', 'false impactLight', 'false selection'])
+    expect(gate(false)).toEqual(['true success', 'true impactMedium', 'false impactLight', 'false selection'])
+  })
+
   it('separates sounds, haptics, and haptic-only cues cleanly', () => {
     expect(
       evaluateFeedbackGate({

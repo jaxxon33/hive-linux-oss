@@ -95,6 +95,45 @@ token are encrypted with an Android Keystore key, and notifications come
 through Firebase Cloud Messaging with Settle and Snooze buttons. Payloads carry
 only ids and "New reply in #channel"; the text is fetched over Tailscale.
 
+Another app can open a new thread with
+`hive2://new-thread?channel=general&agent=<handle>`, as on iPhone and iPad: the
+composer opens with that member tagged, and nothing is sent until you tap Send.
+The handle is a member's name or 64-character pubkey, percent-encoded
+(`tests/e2e/new-thread-link-browser.mjs` checks it in Chromium).
+`hive2://thread/<root id>` opens a thread. Both links work from apps and
+shortcuts, not from web pages.
+
+Also as on iPhone:
+
+- Leaving Hive before a message or an answer is out brings a notice: **Message
+  not sent**, **Choice not sent**, or **not confirmed** when the reply is late
+  and may have arrived. It goes away once the message is sent.
+- **Share → Hive 2** in another app starts a thread with that text or link in the
+  project you pick.
+- The **Needs you** home-screen widget shows the count and the longest wait. It
+  updates with Hive, with each notification and about every half hour.
+- A reply to the thread on screen notifies without a sound. Settings → Notifications
+  turns them off for this phone.
+- **Copy** on a message, **Save** and **Share** on a picture, **Take photo** in the
+  composer.
+
+Voice works as on iPhone, on Android 12 and later with on-device speech
+recognition installed:
+
+- **Speak** in the composer turns speech into text. Tap **Done**, check the words,
+  then Send. When the answer to a spoken message arrives, Hive reads it aloud
+  while it is open, with a bar to stop it, hear more or reply.
+- **Read aloud** on a message reads that message.
+- **Talk** (the microphone on Home) reads what needs you, one thread at a time.
+  Say *next*, *reply*, *settle*, *snooze* or *stop*. A reply is read back and goes
+  only after you say *send*.
+
+Speech becomes text on the phone and the recording is never sent. Leaving Hive or
+a phone call stops the microphone. Hive reads with a voice that works without the
+internet when the phone has one.
+
+The iPhone's Watch, CarPlay, Siri and Face ID features are not in the Android app.
+
 The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
 the Tailscale app). If Tailscale is off, the app shows a network error.
 

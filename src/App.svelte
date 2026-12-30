@@ -10,6 +10,7 @@
   import Desktop from './components/Desktop.svelte'
   import Displays from './components/Displays.svelte'
   import ShowOnTv from './components/ShowOnTv.svelte'
+  import Talk from './components/Talk.svelte'
   import Filtered from './components/Filtered.svelte'
   import Jobs from './components/Jobs.svelte'
   import Deck from './components/Deck.svelte'
@@ -22,8 +23,14 @@
   import Settings from './components/Settings.svelte'
   import Thread from './components/Thread.svelte'
   import UndoToast from './components/UndoToast.svelte'
+  import VoiceReplyBanner from './components/VoiceReplyBanner.svelte'
   import { hive } from './lib/store.svelte'
+  import { api } from './lib/api'
+  import { linkedChannel, linkedMember, parseNewThreadLink } from './lib/new-thread-link'
   import { web } from './lib/platform'
+  import { sharedText } from './lib/shared-text'
+  import { phone } from './lib/phone'
+  import { voice } from './lib/voice/audio'
   import { followHistory, linkedThread } from './lib/web/history'
 
   let ready = $state(false)
@@ -38,6 +45,8 @@
     else if (linked) hive.openThread({ rootId: linked })
     ready = true
     ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
+    ;(window as unknown as { __hiveNewThread?: typeof openNewThreadLink }).__hiveNewThread = openNewThreadLink
+    ;(window as unknown as { __hiveShare?: typeof share }).__hiveShare = share
   })
 
   function typing(target: EventTarget | null): boolean {
@@ -81,6 +90,43 @@
     hive.openThread({ rootId, channelId: channelId ?? undefined })
     return true
   }
+
+  // MainActivity.kt calls this for a hive2://new-thread link from another app.
+  // False means "not yet" (projects still loading, or a message is being sent),
+  // so it asks again for a few seconds.
+  function openNewThreadLink(link: string): boolean {
+    const request = parseNewThreadLink(link)
+    if (!request || !hive.hasServer) return true
+    if (!hive.payload || hive.modalBusy) return false
+    const channel = linkedChannel(request.channel, hive.channels)
+    if (channel) void composeFor(channel.channelId, request.agent)
+    return true
+  }
+
+  async function composeFor(channelId: string, agent: string | null) {
+    const epoch = hive.connectionEpoch
+    const [members, agents] = agent
+      ? await Promise.all([api.members(channelId).catch(() => []), api.agents().catch(() => [])])
+      : [[], []]
+    // The server changed, or a send started, while the names loaded.
+    if (epoch !== hive.connectionEpoch || hive.modalBusy) return
+    hive.modal = { kind: 'composer', channelId, rootId: null, recipient: linkedMember(agent, members, agents) ?? undefined }
+  }
+
+  /** Text another Android app shared. Waits for the live inbox, which says which projects there are. */
+  let shared = $state<string | null>(null)
+
+  // MainActivity.kt calls this for "Share to Hive".
+  function share(text: string, subject: string | null): boolean {
+    shared = sharedText(text, subject) || null
+    return true
+  }
+
+  $effect(() => {
+    if (!shared || !hive.payload || hive.inboxSavedAt !== null || hive.switching || hive.modalBusy) return
+    hive.modal = { kind: 'newThread', shared }
+    shared = null
+  })
 
   // n = next, e = settle, s = snooze, r = reply, Esc = close menu, else back (like the web hive).
   function onkeydown(e: KeyboardEvent) {
@@ -137,7 +183,10 @@
 
   const route = $derived(hive.route)
   const modal = $derived(hive.modal)
-  $effect(() => { trace.record('route', hive.screenRoot) })
+  $effect(() => {
+    trace.record('route', hive.screenRoot)
+    phone()?.setViewing(hive.screenRoot ?? '')
+  })
 </script>
 
 <svelte:window {onkeydown} />
@@ -171,11 +220,13 @@
     <Settings />
   {/if}
 
+  {#if voice()}<VoiceReplyBanner />{/if}
+
   {#if modal?.kind === 'newThread'}
-    <NewThread />
+    <NewThread shared={modal.shared} />
   {:else if modal?.kind === 'composer'}
-    {#key `${modal.channelId}|${modal.rootId}`}
-      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} />
+    {#key `${modal.channelId}|${modal.rootId}|${modal.recipient}`}
+      <Composer channelId={modal.channelId} rootId={modal.rootId} initialRecipient={modal.recipient} isDm={modal.isDm} shared={modal.shared} dictate={modal.dictate} />
     {/key}
   {:else if modal?.kind === 'newDM'}
     <NewDM />
@@ -191,6 +242,8 @@
     <QuotaModal providerId={modal.providerId} />
   {:else if modal?.kind === 'tv'}
     <ShowOnTv rootId={modal.rootId} items={modal.items} />
+  {:else if modal?.kind === 'talk'}
+    <Talk />
   {:else if modal?.kind === 'search'}
     <Search rootId={modal.rootId} />
   {/if}

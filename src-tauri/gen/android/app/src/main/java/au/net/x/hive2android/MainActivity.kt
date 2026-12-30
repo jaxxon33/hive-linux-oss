@@ -21,9 +21,12 @@ class MainActivity : TauriActivity() {
   // Back goes up one level in Hive, not back through web history (see onWebViewCreate).
   override val handleBackNavigation: Boolean = false
 
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var openRetry: Runnable? = null
   private var webView: WebView? = null
-  /** A thread a tapped notification asked for, until the web app takes it. */
-  private var pendingOpen: Pair<String?, String>? = null
+  private var voice: HiveVoice? = null
+  /** The page function (and its arguments) a notification, link or share asked for, until the web app takes it. */
+  private var pendingOpen: Pair<String, String>? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -42,19 +45,45 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     setUpNotifications()
-    takeOpenRequest(intent)
+    // Reopening Hive from Recents repeats the old intent, which must not start another thread.
+    val old = savedInstanceState != null || (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (!old) takeOpenRequest(intent)
   }
 
   override fun onResume() {
     super.onResume()
     HiveFeedback.setForeground(true)
+    SendNudge.resumed(this)
   }
 
   override fun onPause() {
     HiveFeedback.setForeground(false)
+    SendNudge.paused()
     // Pairing happens inside the page, so register by the time the app is left.
     registerForPush()
     super.onPause()
+  }
+
+  override fun onStop() {
+    SendNudge.stopped(this)
+    voice?.interrupted()
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    openRetry?.let { mainHandler.removeCallbacks(it) }
+    openRetry = null
+    voice?.destroy()
+    voice = null
+    webView = null
+    super.onDestroy()
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == HiveVoice.MICROPHONE_REQUEST) {
+      voice?.microphoneAnswered(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -82,25 +111,61 @@ class MainActivity : TauriActivity() {
   }
 
   private fun takeOpenRequest(intent: Intent?) {
-    val root = intent?.getStringExtra(HivePush.EXTRA_ROOT) ?: return
-    pendingOpen = intent.getStringExtra(HivePush.EXTRA_CHANNEL) to root
-    intent.removeExtra(HivePush.EXTRA_ROOT)
+    val root = intent?.getStringExtra(HivePush.EXTRA_ROOT)
+    val link = intent?.data?.takeIf { it.scheme == "hive2" }
+    val shared = if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+    val linkedRoot = link?.takeIf { it.host == "thread" }?.path?.drop(1)?.takeIf { it.matches(Regex("[0-9a-fA-F]{1,128}")) }
+    pendingOpen = when {
+      root != null -> {
+        val channel = intent.getStringExtra(HivePush.EXTRA_CHANNEL)?.let { JSONObject.quote(it) } ?: "null"
+        "__hiveOpenThread" to "${JSONObject.quote(root)},$channel"
+      }
+      linkedRoot != null -> "__hiveOpenThread" to "${JSONObject.quote(linkedRoot)},null"
+      link != null -> "__hiveNewThread" to JSONObject.quote(link.toString())
+      shared != null -> {
+        val subject = intent?.getStringExtra(Intent.EXTRA_SUBJECT)?.let { JSONObject.quote(it) } ?: "null"
+        "__hiveShare" to "${JSONObject.quote(shared)},$subject"
+      }
+      else -> return
+    }
+    intent?.removeExtra(HivePush.EXTRA_ROOT)
     deliverOpen(0)
   }
 
-  // App.svelte sets window.__hiveOpenThread once it has loaded, so retry
+  private fun scheduleOpenRetry(attempt: Int) {
+    openRetry?.let { mainHandler.removeCallbacks(it) }
+    openRetry = null
+    if (isFinishing || isDestroyed || attempt >= 40) return
+    val task = Runnable {
+      openRetry = null
+      deliverOpen(attempt + 1)
+    }
+    openRetry = task
+    mainHandler.postDelayed(task, 250)
+  }
+
+  // App.svelte sets these functions once it has loaded, so retry
   // for a few seconds after a cold start.
   private fun deliverOpen(attempt: Int) {
-    val (channel, root) = pendingOpen ?: return
+    if (isFinishing || isDestroyed) return
+    val request = pendingOpen ?: return
     val view = webView
     if (view == null) {
-      if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
+      scheduleOpenRetry(attempt)
       return
     }
-    val args = JSONObject.quote(root) + "," + (channel?.let { JSONObject.quote(it) } ?: "null")
-    view.evaluateJavascript("window.__hiveOpenThread ? window.__hiveOpenThread($args) : false") { done ->
-      if (done == "true") pendingOpen = null
-      else if (attempt < 40) Handler(Looper.getMainLooper()).postDelayed({ deliverOpen(attempt + 1) }, 250)
+    val (function, args) = request
+    view.evaluateJavascript("window.$function ? window.$function($args) : false") { done ->
+      if (isFinishing || isDestroyed) return@evaluateJavascript
+      // A newer request may have replaced this one; it has its own retries.
+      if (pendingOpen !== request) return@evaluateJavascript
+      if (done == "true") {
+        openRetry?.let { mainHandler.removeCallbacks(it) }
+        openRetry = null
+        pendingOpen = null
+      } else {
+        scheduleOpenRetry(attempt)
+      }
     }
   }
 
@@ -110,10 +175,15 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     webView.addJavascriptInterface(HiveFeedback(applicationContext), "__hiveFeedback")
+    SendNudge.reset()
+    webView.addJavascriptInterface(HivePhone(this), "__hivePhone")
+    voice?.destroy()
+    voice = HiveVoice(this, webView).also { webView.addJavascriptInterface(it, "__hiveVoice") }
     val callback = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        if (isFinishing || isDestroyed) return
         webView.evaluateJavascript("window.__hiveBack ? window.__hiveBack() : false") { handled ->
-          if (handled != "true") {
+          if (handled != "true" && !isFinishing && !isDestroyed) {
             isEnabled = false
             onBackPressedDispatcher.onBackPressed()
             isEnabled = true

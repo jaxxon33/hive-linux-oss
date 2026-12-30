@@ -103,6 +103,7 @@ function thread(a: Args) {
 function search(a: Args) {
   const q = a.query.trim()
   if ([...q].length < 2) return { items: [] }
+  if (a.root && !hex64(a.root)) throw invalid('Invalid thread id.')
   return get(`/api/search?${query(a.root ? { q, root: a.root } : { q })}`)
 }
 
@@ -249,7 +250,9 @@ const commands: Record<string, (args: Args) => unknown> = {
   device_status: deviceStatus,
   pairing_start: a => post('/api/auth/device', { action: 'start', label: a.label }),
   pairing_poll: pairingPoll,
-  unpair_local: () => deviceToken.clear(),
+  unpair_local: () => {
+    if (!deviceToken.clear()) throw failure('storage', 'This browser could not remove the pairing. Revoke access from a signed-in Hive app.')
+  },
   devices_preview: a => get(`/api/auth/devices?pair=${pairCode(a.code)}`),
   devices_list: () => get('/api/auth/devices'),
   devices_approve: devicesApprove,
@@ -307,6 +310,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   draft_get: publishing.draftGet,
   draft_save: publishing.draftSave,
   draft_clear_pending: publishing.draftClearPending,
+  pending_answers: publishing.pendingAnswers,
   attachment_check_identity: publishing.attachmentCheckIdentity,
   attachment_upload: publishing.attachmentUpload,
   attachment_remove: publishing.attachmentRemove,

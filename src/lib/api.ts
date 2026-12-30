@@ -132,6 +132,7 @@ export const api = {
   agents: () => call<Agent[]>('api_agents'),
   /** Raw image bytes, fetched by Rust with the owner's NIP-98. */
   media: (root: string, url: string, thumb: boolean) => call<ArrayBuffer>('api_media', { root, url, thumb }),
+  /** Where the photo went; on Android, its file name for `phone().savePhoto`. */
   mediaSave: (root: string, url: string) => call<string>('media_save', { root, url }),
   /** A Drive video linked in the thread, if hive-api can play it. */
   driveVideo: (root: string, url: string) => call<DriveVideo>('drive_video', { root, url }),
@@ -193,6 +194,8 @@ export const api = {
   draftSave: (channelId: string, rootId: string | null, text: string, recipients: string[]) =>
     call<void>('draft_save', { channelId, rootId, text, recipients }),
   draftClearPending: (channelId: string, rootId: string | null) => call<Draft>('draft_clear_pending', { channelId, rootId }),
+  /** Answers signed for a question but not confirmed, by question id. */
+  pendingAnswers: (channelId: string, rootId: string) => call<Record<string, string>>('pending_answers', { channelId, rootId }),
   sendMessage: (channelId: string, rootId: string | null, content: string, recipients: string[], requestId?: string | null) =>
     call<{ status: 'sent' | 'already_delivered'; eventId: string }>('send_message', { channelId, rootId, content, recipients, requestId: requestId ?? null }),
 

@@ -7,11 +7,18 @@
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
-  import { appendMention, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, sniffImageType, type ComposerQuickPrompt } from '../lib/text'
+  import { appendMention, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, hasMessageContent, sniffImageType, type ComposerQuickPrompt } from '../lib/text'
+  import { withShared } from '../lib/shared-text'
   import { pastedFiles } from '../lib/paste'
+  import { phone, trackSend } from '../lib/phone'
   import type { Attachment, Member } from '../lib/types'
   import Modal from './Modal.svelte'
   import AgentTile from './AgentTile.svelte'
+  import MicIcon from './MicIcon.svelte'
+  import { listenProblem, prepareVoice, startVoice, voice, type VoiceTurn } from '../lib/voice/audio'
+  import { MANUAL } from '../lib/voice/listening'
+  import { voiceDrafts, voiceThreads } from '../lib/voice/reply-watch'
+  import { replies } from '../lib/voice/replies.svelte'
   import { recipientCounts, recordRecipients, sortRecipients } from '../lib/recipient-order'
   import { addablePeople, type Person } from '../lib/tools'
 
@@ -20,7 +27,9 @@
     rootId,
     initialRecipient,
     isDm = false,
-  }: { channelId: string; rootId: string | null; initialRecipient?: string; isDm?: boolean } = $props()
+    shared,
+    dictate = false,
+  }: { channelId: string; rootId: string | null; initialRecipient?: string; isDm?: boolean; shared?: string; dictate?: boolean } = $props()
 
   const LIMIT = 32_000
 
@@ -41,6 +50,7 @@
   }
   let uploading = $state(false)
   let filePicker: HTMLInputElement | undefined = $state()
+  let camera: HTMLInputElement | undefined = $state()
   let text = $state('')
   let recipients = $state<string[]>([])
   let members = $state<Member[]>([])
@@ -50,6 +60,8 @@
   let busy = $state(false)
   let pending = $state(false)
   let confirmEdit = $state(false)
+  /** Speak: 'starting' until the microphone is on. */
+  let speaking = $state<'starting' | 'listening' | 'stopping' | null>(null)
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let field: HTMLTextAreaElement | undefined = $state()
   // Add people who are not in the project yet, from the tiles (2026-11-20).
@@ -68,7 +80,7 @@
   const length = $derived([...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0xffff ? 2 : 1), 0))
   const memberKeys = $derived(new Set(members.map((m) => m.pubkey)))
   const canSend = $derived(
-    !busy && !uploading &&
+    !busy && !uploading && !speaking &&
       loaded &&
       (text.trim().length > 0 || attachments.length > 0) &&
       length <= LIMIT &&
@@ -77,7 +89,7 @@
   )
   const selectedMemberTitles = $derived(members.filter((m) => recipients.includes(m.pubkey)).map((m) => m.title))
   const canQuickBase = $derived(
-    !busy && !uploading && !pending &&
+    !busy && !uploading && !pending && !speaking &&
       loaded &&
       recipients.length > 0 &&
       recipients.every((r) => memberKeys.has(r)),
@@ -93,10 +105,18 @@
     await send()
   }
   const title = $derived(rootId ? 'Reply' : 'New Thread')
+  /** Where the message goes, in words, so a reply is never sent to the wrong thread (like the iPhone app). */
+  const destination = $derived.by(() => {
+    const project = hive.titleOf(channelId)
+    if (!rootId) return `New thread in ${project}`
+    const thread = hive.threadById(rootId)
+    return `Replying in ${project}${thread ? ` · ${thread.title ?? thread.rootSnippet}` : ''}`
+  })
 
   onMount(async () => {
     if (rootId) trace.record('reply', rootId, hive.screenRoot)
-    field?.focus()
+    // The keyboard would only be in the way of Speak.
+    if (!dictate) field?.focus()
     try {
       const draft = await api.draftGet(channelId, rootId)
       attachments = draft.attachments ?? []
@@ -123,13 +143,111 @@
       if (isDm && recipients.length === 0) {
         recipients = members.map((m) => m.pubkey)
       }
+      if (shared) {
+        text = withShared(text, shared)
+        scheduleSave()
+      }
+    } else if (shared) {
+      error = 'The message below is still waiting to be sent. Send it first, then share again.'
     }
+    if (dictate && !pending && !closed) void speak()
   })
 
+  // Closing the dialog clears the props, and the last words typed still need saving then.
+  // svelte-ignore state_referenced_locally
+  const [draftChannel, draftRoot] = [channelId, rootId]
+
+  // Speak: the words join the message, and the reply is read aloud when it comes.
+  const voiceDraft = `${draftChannel}|${draftRoot ?? ''}`
+  let usedVoice = $state(voiceDrafts.has(voiceDraft))
+  let turn: VoiceTurn | null = null
+  let closed = false
+  onDestroy(() => {
+    closed = true
+    turn?.end()
+  })
+
+  function setUsedVoice(used: boolean) {
+    if (used === usedVoice) return
+    usedVoice = used
+    voiceDrafts.set(voiceDraft, used)
+  }
+
+  async function speak() {
+    if (speaking || busy || pending) return
+    speaking = 'starting'
+    error = errorKind = null
+    replies.stopSpeaking()
+    const state = await prepareVoice()
+    if (closed) return
+    if (state !== 'ready') {
+      speaking = null
+      error = `${listenProblem(state)} ${state === 'denied' ? 'Turn it on in the phone settings, or type' : 'Type'} your message instead.`
+      errorKind = state === 'denied' ? 'microphone' : null
+      return
+    }
+    // A call or leaving Hive ends it; the words so far are still wanted.
+    let soFar = ''
+    turn = startVoice(() => add(soFar))
+    if (!turn) {
+      speaking = null
+      error = "Couldn't start the microphone."
+      return
+    }
+    field?.blur()
+    const names = [...members.map((m) => m.title), ...hive.channels.map((c) => c.channelName)]
+    const heard = await turn.listen(MANUAL, {
+      hints: [...new Set(names)],
+      onReady: () => { if (speaking) speaking = 'listening' },
+      onWords: (words) => (soFar = words),
+    })
+    turn.end()
+    turn = null
+    speaking = null
+    if (heard.result === 'words') add(heard.text)
+    else if (heard.result === 'silence') error = "I didn't hear anything."
+    else if (heard.result === 'failed') {
+      add(heard.text)
+      error = heard.message
+    }
+  }
+
+  function add(words: string) {
+    if (!words) return
+    text += (text === '' || /\s$/.test(text) ? '' : ' ') + words
+    setUsedVoice(true)
+    saveNow()
+  }
+
+  function doneSpeaking() {
+    speaking = 'stopping'
+    turn?.finishListening()
+  }
+
+  /** The message went out: wait for the agents' answer. */
+  function watchForReply(eventId: string) {
+    const agents = members.filter((m) => recipients.includes(m.pubkey)).map((m) => ({ pubkey: m.pubkey, name: m.title }))
+    if (!agents.length) return
+    const root = draftRoot ?? eventId
+    if (!draftRoot) voiceThreads.set(root)
+    replies.begin({ channelId: draftChannel, rootId: root, sentEventId: eventId, sentAt: Date.now(), agents, voiceThread: voiceThreads.has(root) })
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    // Opening a reply and closing it again leaves no draft of just "@Name".
+    const worth = attachments.length > 0 || hasMessageContent(text, selectedMemberTitles)
+    if (!worth) setUsedVoice(false)
+    void api.draftSave(draftChannel, draftRoot, worth ? text : '', worth ? recipients : []).catch(() => {})
+  }
   function scheduleSave() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => void api.draftSave(channelId, rootId, text, recipients).catch(() => {}), 250)
+    saveTimer = setTimeout(saveNow, 250)
   }
+  onDestroy(() => {
+    if (saveTimer !== undefined) saveNow()
+  })
 
   function toggle(m: Member) {
     if (busy || pending || uploading) return
@@ -172,26 +290,34 @@
     error = null
     errorKind = null
     clearTimeout(saveTimer)
+    saveTimer = undefined
     const opened = hive.modal
     // Closing the dialog clears these props, so keep them for afterwards.
     const target = rootId
     const channel = channelId
+    const nudge = trackSend('reply', target)
+    nudge.sending()
     try {
       const matched = target === null || trace.allows(target, hive.screenRoot, 'send')
       if (!pending) await api.draftSave(channel, target, text, recipients)
       // Navigation (including a push) can replace the thread while saving the draft.
       if (target !== null && (!matched || !trace.allows(target, hive.screenRoot, 'submit') || hive.modal !== opened)) {
         error = 'The thread changed. Reopen your draft in the original thread.'
+        nudge.failed()
         return
       }
       const outcome = await api.sendMessage(channel, target, text, recipients)
+      nudge.ended()
       if (target) trace.record('sent', target)
       recordRecipients(recipients)
+      if (usedVoice) watchForReply(outcome.eventId)
+      setUsedVoice(false)
       feedback.noteLocalSend(target ?? outcome.eventId, outcome.eventId)
       feedback.play('sent')
       if (hive.modal === opened) hive.modal = null
       void hive.refreshAfterSend(target ?? outcome.eventId, outcome.eventId)
     } catch (e) {
+      nudge.failed()
       error = errorMessage(e)
       feedback.play('failed')
       errorKind = e instanceof ApiError ? e.kind : null
@@ -210,10 +336,10 @@
     void send()
   }
 
-  async function chooseAttachments() {
+  async function chooseAttachments(picker = filePicker) {
     if (busy || pending || uploading) return
     uploading = true; error = null
-    try { await api.attachmentCheckIdentity(); filePicker?.click() }
+    try { await api.attachmentCheckIdentity(); picker?.click() }
     catch (e) { error = errorMessage(e); errorKind = e instanceof ApiError ? e.kind : null }
     uploading = false
   }
@@ -248,6 +374,7 @@
     uploading = true
     error = null
     clearTimeout(saveTimer)
+    saveTimer = undefined
     try {
       await api.draftSave(channelId, rootId, text, recipients)
       if (files.length + attachments.length > 8) throw new Error('Choose up to eight attachments.')
@@ -310,6 +437,7 @@
       {pending ? 'Retry Send' : 'Send'}
     </button>
   {/snippet}
+  <div class="destination" data-testid="composer-destination">{destination}</div>
   <textarea
     bind:this={field}
     bind:value={text}
@@ -322,7 +450,25 @@
     placeholder={rootId ? 'Reply in this thread…' : 'Start a new thread…'}
   ></textarea>
   <input type="file" multiple bind:this={filePicker} onchange={attach} style="display:none" aria-label="Choose photos or files" />
-  <button class="btn" onclick={chooseAttachments} disabled={busy || pending || uploading || attachments.length >= 8}>Add Photos or Files</button>
+  <input type="file" accept="image/*" capture="environment" bind:this={camera} onchange={attach} style="display:none" aria-label="Take a photo" />
+  <div class="row">
+    {#if voice()}
+      <button class="btn speak" class:danger={!!speaking} data-testid="composer-speak" aria-pressed={!!speaking}
+        disabled={busy || pending || uploading || speaking === 'starting' || speaking === 'stopping'}
+        onclick={() => (speaking ? doneSpeaking() : void speak())}><MicIcon /> {speaking ? 'Done' : 'Speak'}</button>
+    {/if}
+    <button class="btn" onclick={() => chooseAttachments()} disabled={busy || pending || uploading || attachments.length >= 8}>Add Photos or Files</button>
+    {#if phone()}
+      <button class="btn" data-testid="take-photo" onclick={() => chooseAttachments(camera)} disabled={busy || pending || uploading || attachments.length >= 8}>Take Photo</button>
+    {/if}
+  </div>
+  {#if speaking === 'starting'}
+    <div class="muted" role="status">Turning on the microphone…</div>
+  {:else if speaking === 'listening'}
+    <div role="status" data-testid="composer-voice">Listening on this phone. Tap Done when you've finished.</div>
+  {:else if usedVoice && !speaking}
+    <div class="small muted" data-testid="composer-voice">Check the words and who gets it, then Send. Hive will read the reply aloud.</div>
+  {/if}
   <div class="small muted">Up to eight attachments, 50 MB each. Images can also be pasted.</div>
   {#each attachments as attachment, index}
     <div class="card row">
@@ -370,6 +516,8 @@
     <div class="error" role="alert">{error}</div>
     {#if errorKind === 'missing_key' || errorKind === 'no_secret_service'}
       <button class="btn" onclick={() => { hive.modal = null; hive.go({ name: 'settings' }) }}>Open Settings</button>
+    {:else if errorKind === 'microphone'}
+      <button class="btn" data-testid="microphone-settings" onclick={() => voice()?.openSettings()}>Open Phone Settings</button>
     {/if}
   {/if}
   {#if pending}
@@ -391,3 +539,7 @@
   {/if}
   {#if busy}<div class="muted">Waiting for confirmation…</div>{/if}
 </Modal>
+
+<style>
+  .speak { display: inline-flex; align-items: center; gap: 6px; }
+</style>
