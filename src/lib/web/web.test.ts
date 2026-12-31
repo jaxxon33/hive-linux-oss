@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import apiSource from '../api.ts?raw'
 import { invoke, supported } from './invoke'
 import { openUrl } from './opener'
-import { setSession } from './http'
+import { deviceToken, setSession } from './http'
 import { linkedThread } from './history'
 import { compose } from './relay'
 import { definition } from './routines'
@@ -147,6 +147,103 @@ describe('pairing with blocked browser storage', () => {
       removeItem: () => { throw new DOMException('Denied', 'SecurityError') },
     })
     await expect(invoke('unpair_local')).rejects.toMatchObject({ kind: 'storage' })
+  })
+})
+
+describe('browser credentials and triage writes', () => {
+  const settle = { action: 'settle', items: [{ rootId: ROOT, upTo: '2'.repeat(64) }] }
+  const write = (body: unknown = settle) => invoke('triage_action', { body })
+
+  it('blocks desktop stop on a view-only pairing before sending an approval', async () => {
+    await expect(invoke('devices_approve', { code: 'ABCD-EFGH', scope: 'view', desktopStop: true }))
+      .rejects.toMatchObject({ kind: 'invalid' })
+    expect(seen).toEqual([])
+  })
+
+  it('requires a positive receipt for the requested pairing grants', async () => {
+    setSession(true)
+    const fetch = vi.fn(server).mockResolvedValueOnce(reply(200, { approved: false }))
+    vi.stubGlobal('fetch', fetch)
+    const grants = { scope: 'triage', desktopView: true, desktopStop: false }
+    await expect(invoke('devices_approve', { code: ' abcd-efgh ', ...grants }))
+      .rejects.toMatchObject({ kind: 'refused' })
+    const [path, init] = fetch.mock.calls[0]
+    expect(path).toBe('/api/auth/devices')
+    expect(JSON.parse(init?.body as string)).toEqual({ action: 'approve', userCode: 'ABCDEFGH', ...grants })
+  })
+
+  it('keeps an approved token out of the UI and uses it on the next write', async () => {
+    setSession(false)
+    const fetch = vi.fn(server)
+      .mockResolvedValueOnce(reply(200, { status: 'approved', token: 'paired' }))
+      .mockResolvedValueOnce(reply(200, { revision: 1 }))
+    vi.stubGlobal('fetch', fetch)
+
+    expect(await invoke('pairing_poll', { deviceCode: 'example' })).toEqual({ status: 'approved' })
+    expect(await write()).toEqual({ revision: 1 })
+    const [path, init] = fetch.mock.calls[1]
+    expect(path).toBe('/api/triage')
+    expect(init).toMatchObject({
+      method: 'POST', credentials: 'same-origin', redirect: 'error',
+      headers: { Authorization: 'Device paired', 'x-buzz-triage': '1' },
+    })
+    expect(JSON.parse(init?.body as string)).toEqual(settle)
+  })
+
+  it('does not replace an existing pairing with a pending poll response', async () => {
+    setSession(false)
+    deviceToken.set('original')
+    vi.stubGlobal('fetch', async () => reply(200, { status: 'pending', token: 'unexpected' }))
+    expect(await invoke('pairing_poll', { deviceCode: 'example' })).toEqual({ status: 'pending' })
+    expect(deviceToken.get()).toBe('original')
+  })
+
+  it('drops a revoked pairing before the next request', async () => {
+    setSession(false)
+    deviceToken.set('revoked')
+    const fetch = vi.fn(server).mockResolvedValueOnce(reply(200, { paired: false }))
+    vi.stubGlobal('fetch', fetch)
+    await invoke('device_status')
+    await invoke('api_search', { query: 'thread' })
+    expect(new Headers(fetch.mock.calls[0][1]?.headers).get('Authorization')).toBe('Device revoked')
+    expect(seen.at(-1)?.headers.has('Authorization')).toBe(false)
+  })
+
+  it('does not retry an expired owner write as a device and checks the session on the next request', async () => {
+    setSession(true)
+    deviceToken.set('paired')
+    const fetch = vi.fn(server).mockResolvedValueOnce(reply(401, { error: 'expired' }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(write()).rejects.toMatchObject({ kind: 'auth_rejected', message: 'expired' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(new Headers(fetch.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)
+
+    sessionOn = false
+    await invoke('api_search', { query: 'thread' })
+    expect(seen.map(r => r.path.split('?')[0])).toEqual(['/api/auth/session', '/api/search'])
+    expect(seen[1].headers.get('Authorization')).toBe('Device paired')
+  })
+
+  it('reports a stale suggestion even when the server accepted the rest of the batch', async () => {
+    setSession(true)
+    const other = '3'.repeat(64)
+    vi.stubGlobal('fetch', async () => reply(200, { refused: [other] }))
+    await expect(write({ action: 'accept', items: [{ rootId: ROOT }, { rootId: other }] }))
+      .rejects.toMatchObject({ kind: 'refused' })
+  })
+
+  it('only drops the saved pairing after owner sign-in succeeds', async () => {
+    sessionOn = false
+    deviceToken.set('paired')
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+      path === '/api/auth/session' && init?.method === 'POST'
+        ? Promise.resolve(reply(401, { error: 'expired' })) : server(path, init))
+    await expect(invoke('signing_save', { nsec: '' })).rejects.toMatchObject({ kind: 'auth_rejected' })
+    expect(deviceToken.get()).toBe('paired')
+
+    vi.stubGlobal('fetch', server)
+    expect(await invoke('signing_save', { nsec: '' })).toEqual({ saved: true, pubkey: OWNER })
+    expect(deviceToken.get()).toBeNull()
   })
 })
 
