@@ -103,6 +103,11 @@ The handle is a member's name or 64-character pubkey, percent-encoded
 `hive2://thread/<root id>` opens a thread. Both links work from apps and
 shortcuts, not from web pages.
 
+`https://x.net.au/hive/thread/<root id>` opens the same thread from anywhere, as
+on iPhone. Android hands it to Hive once `https://x.net.au/.well-known/assetlinks.json`
+lists this app's signing certificate; until then it opens the site's **Open in
+Hive** page. A fork needs its own domain in the manifest and in `ThreadLink.kt`.
+
 Also as on iPhone:
 
 - Leaving Hive before a message or an answer is out brings a notice: **Message

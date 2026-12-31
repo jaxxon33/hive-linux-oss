@@ -51,6 +51,16 @@
                 <data android:host="new-thread" />
                 <data android:host="thread" />
             </intent-filter>
+            <!-- https://x.net.au/hive/thread/<id>, as on iPhone. Android opens Hive
+                 instead of the browser once the site's assetlinks.json names this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="x.net.au" />
+                <data android:pathPrefix="/hive/thread/" />
+            </intent-filter>
             <!-- Share a link or text into a new thread. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

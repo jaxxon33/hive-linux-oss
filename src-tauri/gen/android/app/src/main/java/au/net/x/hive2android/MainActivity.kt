@@ -114,7 +114,7 @@ class MainActivity : TauriActivity() {
     val root = intent?.getStringExtra(HivePush.EXTRA_ROOT)
     val link = intent?.data?.takeIf { it.scheme == "hive2" }
     val shared = if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
-    val linkedRoot = link?.takeIf { it.host == "thread" }?.path?.drop(1)?.takeIf { it.matches(Regex("[0-9a-fA-F]{1,128}")) }
+    val linkedRoot = intent?.dataString?.let(::threadLinkRoot)
     pendingOpen = when {
       root != null -> {
         val channel = intent.getStringExtra(HivePush.EXTRA_CHANNEL)?.let { JSONObject.quote(it) } ?: "null"
