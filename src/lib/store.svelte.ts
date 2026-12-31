@@ -369,11 +369,14 @@ class Hive {
   switching = $state(false)
   connectionError = $state<string | null>(null)
   connectionNotice = $state<string | null>(null)
+  /** A first address that could not be saved, so it can be tried again without typing it. */
+  refusedAddress = $state<string | null>(null)
   async setServer(url: string) {
     if (this.switching) return
     this.switching = true
     this.connectionError = null
     this.connectionNotice = null
+    this.refusedAddress = null
     this.stop()
     trace.clear()
     this.connectionEpoch++
@@ -413,6 +416,7 @@ class Hive {
       this.path = [{ name: 'settings' }]
     } catch (e) {
       this.connectionError = errorMessage(e)
+      if (!this.server) this.refusedAddress = url
       this.path = [{ name: 'settings' }]
       throw e
     } finally {

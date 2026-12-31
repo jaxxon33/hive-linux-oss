@@ -22,7 +22,7 @@
   }
 
   // ---- server ----
-  let serverInput = $state(hive.server ?? '')
+  let serverInput = $state(hive.refusedAddress ?? hive.server ?? '')
   let serverMsg = $state<string | null>(hive.connectionError ?? hive.connectionNotice)
   let serverErr = $state(!!hive.connectionError)
 
