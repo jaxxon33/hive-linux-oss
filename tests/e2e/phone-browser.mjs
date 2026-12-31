@@ -76,7 +76,7 @@ try {
     window.settings = { on: true, allowed: true };
     const note = (name, result) => (...args) => { window.native.push([name, ...args]); return result };
     window.__hivePhone = {
-      send: note('send'), setViewing: note('viewing'), needsYou: note('needsYou'), copy: note('copy'),
+      send: note('send'), setViewing: note('viewing'), needsYou: note('needsYou'), setDark: note('dark'), copy: note('copy'),
       savePhoto: note('savePhoto', 'Pictures/Hive'), sharePhoto: note('sharePhoto', true),
       notifications: () => JSON.stringify(window.settings), openNotificationSettings: note('openSettings'),
       setNotifications: (on) => { window.settings.on = on },
@@ -145,10 +145,12 @@ try {
   await until(`document.body?.textContent.includes('fixture') && !!window.__hiveOpenThread`)
 
   // Home: icons with their names kept for screen readers, and the widget gets the inbox.
-  const icons = await evaluate(`[...document.querySelectorAll('.home-top .btn')].map(b=>({name:(b.getAttribute('aria-label')??b.textContent).trim(),width:b.getBoundingClientRect().width,top:b.getBoundingClientRect().top}))`)
+  const icons = await evaluate(`[...document.querySelectorAll('.home-top .btn')].map(b=>({name:(b.getAttribute('aria-label')??b.textContent).trim(),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height,top:b.getBoundingClientRect().top}))`)
   assert.deepEqual(icons.map((b) => b.name), ['Jobs', 'New Thread', 'Next', 'Search', 'Settings'])
   assert.ok(icons.every((b) => Math.abs(b.top - icons[0].top) < 8), 'one row of controls: ' + JSON.stringify(icons))
   assert.ok(icons[1].width < 60, 'New Thread is an icon')
+  assert.ok(icons.every((b) => b.width > 47.9 && b.height > 47.9), 'big enough to touch: ' + JSON.stringify(icons))
+  assert.deepEqual(await evaluate(`window.native.filter(n=>n[0]==='dark')`), [['dark', true]], 'Android bars follow the page')
   const widget = JSON.parse(await evaluate(`window.native.filter(n=>n[0]==='needsYou').at(-1)[1]`))
   assert.deepEqual(widget.threads.map((t) => [t.rootId, t.reportKind]), [[ROOT, 'question']])
   await shot('home')
