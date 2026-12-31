@@ -195,7 +195,7 @@
   .row { flex-shrink: 0; }
   .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .details { overflow: auto; min-height: 0; flex-shrink: 1; }
-  .warning { color: var(--red); }
+  .warning { color: var(--red-ink); }
   .stage {
     position: relative;
     flex: 1;

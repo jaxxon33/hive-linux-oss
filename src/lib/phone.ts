@@ -9,6 +9,8 @@ interface PhoneBridge {
   setNotifications(on: boolean): void
   openNotificationSettings(): void
   needsYou(json: string): void
+  /** Colour Android's own bars like the page. */
+  setDark(dark: boolean): void
   copy(text: string): void
   savePhoto(name: string): string
   sharePhoto(name: string): boolean

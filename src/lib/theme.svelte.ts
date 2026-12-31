@@ -1,3 +1,5 @@
+import { phone } from './phone'
+
 /** Owner request (2026-10-30): dark is hard to read outdoors. Dark stays the default. */
 export type Appearance = 'dark' | 'light' | 'system'
 export const APPEARANCES: { value: Appearance; title: string }[] = [
@@ -31,7 +33,9 @@ export const theme = {
 }
 
 function apply() {
-  if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme.light ? 'light' : 'dark'
+  if (typeof document === 'undefined') return
+  document.documentElement.dataset.theme = theme.light ? 'light' : 'dark'
+  phone()?.setDark(!theme.light)
 }
 
 media?.addEventListener('change', (e) => { systemLight = e.matches; apply() })
