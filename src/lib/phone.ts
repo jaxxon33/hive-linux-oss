@@ -8,6 +8,10 @@ interface PhoneBridge {
   notifications(): string
   setNotifications(on: boolean): void
   openNotificationSettings(): void
+  /** What the owner calls this phone, or its model. */
+  deviceName(): string
+  /** This phone was just approved: ask to notify, and register for notifications now. */
+  paired(): void
   needsYou(json: string): void
   copy(text: string): void
   savePhoto(name: string): string
@@ -50,8 +54,10 @@ export function notificationState(): NotificationState | null {
   }
 }
 
-export function notificationText({ on, allowed }: NotificationState): string {
+export function notificationText({ on, allowed }: NotificationState, paired: boolean): string {
   if (!on) return "Off. You won't be told when a new reply needs you."
+  // Android has not been asked yet, so "blocked" would be wrong.
+  if (!paired) return 'Connect to Buzz first. Android then asks whether Hive may notify you.'
   return allowed
     ? "Allowed. You'll be told when a new reply needs you."
     : 'Blocked by Android. Open the phone settings and allow notifications for Hive 2.'

@@ -91,16 +91,29 @@ class MainActivity : TauriActivity() {
     takeOpenRequest(intent)
   }
 
-  // Ask for the notification permission (Android 13+), and register this
-  // phone with hive-api on every start.
+  // Register this phone with hive-api on every start. Asking to notify waits
+  // until it is paired, as on the iPhone: before that nothing can arrive.
   private fun setUpNotifications() {
     HivePush.ensureChannel(this)
-    if (Build.VERSION.SDK_INT >= 33 &&
-      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    ) {
+    registerForPush()
+    // Reading the pairing uses the Keystore, which can be slow.
+    thread {
+      if (HivePush.isPaired(applicationContext)) runOnUiThread { askToNotify() }
+    }
+  }
+
+  /** The page just paired this phone. */
+  fun paired() {
+    askToNotify()
+    registerForPush()
+  }
+
+  /** Android 13+ asks the owner. Android itself stops asking after two refusals. */
+  private fun askToNotify() {
+    if (isFinishing || isDestroyed || Build.VERSION.SDK_INT < 33 || !HivePush.isOn(this)) return
+    if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
-    registerForPush()
   }
 
   // Skipped quietly until the app is paired, and while nothing has changed.

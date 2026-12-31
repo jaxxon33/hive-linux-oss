@@ -553,15 +553,15 @@ pub async fn setup_recovery(core: Ctx<'_>) -> Result<String> {
 }
 
 #[tauri::command]
-pub async fn setup_claim(core: Ctx<'_>, code: String) -> Result<Value> {
+pub async fn setup_claim(core: Ctx<'_>, code: String, label: String) -> Result<Value> {
     let _connection = core.connection_gate.read().await;
-    core.setup_claim(&code).await
+    core.setup_claim(&code, &label).await
 }
 
 #[tauri::command]
-pub async fn setup_pair_owner(core: Ctx<'_>) -> Result<Value> {
+pub async fn setup_pair_owner(core: Ctx<'_>, label: String) -> Result<Value> {
     let _connection = core.connection_gate.read().await;
-    core.setup_pair_owner().await
+    core.setup_pair_owner(&label).await
 }
 
 #[tauri::command]

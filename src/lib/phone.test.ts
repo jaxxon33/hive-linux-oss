@@ -27,9 +27,10 @@ it('reports each step of one send under one id', () => {
 
 it('explains the notification state', () => {
   vi.stubGlobal('__hivePhone', { notifications: () => '{"on":true,"allowed":false}' })
-  expect(notificationText(notificationState()!)).toMatch(/^Blocked by Android/)
-  expect(notificationText({ on: false, allowed: true })).toMatch(/^Off/)
-  expect(notificationText({ on: true, allowed: true })).toMatch(/^Allowed/)
+  expect(notificationText(notificationState()!, true)).toMatch(/^Blocked by Android/)
+  expect(notificationText(notificationState()!, false)).toMatch(/^Connect to Buzz first/)
+  expect(notificationText({ on: false, allowed: true }, true)).toMatch(/^Off/)
+  expect(notificationText({ on: true, allowed: true }, true)).toMatch(/^Allowed/)
 })
 
 it('hands the widget only the threads that need you', () => {

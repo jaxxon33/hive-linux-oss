@@ -135,7 +135,8 @@ internet when the phone has one.
 The iPhone's Watch, CarPlay, Siri and Face ID features are not in the Android app.
 
 The phone reaches hive-api only over Tailscale (turn on **Always-on VPN** for
-the Tailscale app). If Tailscale is off, the app shows a network error.
+the Tailscale app). If Tailscale is off, the app says it can't reach the server
+and to check the VPN.
 
 Toolchain: JDK 17, the Android SDK with NDK and build-tools, and
 `rustup target add aarch64-linux-android`. Firebase needs

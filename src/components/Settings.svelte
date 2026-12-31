@@ -1,12 +1,13 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
   import QuotaChips from './QuotaChips.svelte'
   import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
   import { android, web } from '../lib/platform'
+  import { deviceLabel, waitForApproval } from '../lib/pairing'
   import { notificationState, notificationText, phone } from '../lib/phone'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
@@ -58,7 +59,8 @@
   // ---- this device's pairing ----
   let pairing = $state<PairingStart | null>(null)
   let pairingError = $state<string | null>(null)
-  let pollTimer: ReturnType<typeof setInterval> | undefined
+  let pairingRun = 0
+  let pairCode = $state<HTMLElement>()
 
   const pairedText = $derived(
     hive.signing.saved && !hive.device?.paired
@@ -74,29 +76,25 @@
 
   async function beginPairing() {
     pairingError = null
-    clearInterval(pollTimer)
+    pairing = null
+    const run = ++pairingRun
     try {
-      const start = await api.pairingStart(hostLabel())
+      const start = await api.pairingStart(deviceLabel())
+      if (run !== pairingRun) return
       pairing = start
-      pollTimer = setInterval(async () => {
-        try {
-          const poll = await api.pairingPoll(start.deviceCode)
-          if (poll.status === 'approved') {
-            clearInterval(pollTimer)
-            pairing = null
-            await hive.refresh()
-          } else if (poll.status === 'expired') {
-            clearInterval(pollTimer)
-            pairing = null
-            pairingError = 'The code expired. Try again.'
-          }
-        } catch (e) {
-          clearInterval(pollTimer)
-          pairing = null
-          pairingError = errorMessage(e)
-        }
-      }, 3000)
+      await tick()
+      pairCode?.scrollIntoView({ block: 'center' })
+      const answer = await waitForApproval(() => api.pairingPoll(start.deviceCode), () => run !== pairingRun)
+      if (answer === 'stopped') return
+      pairing = null
+      if (answer === 'expired') pairingError = 'The code expired. Try again.'
+      else {
+        phone()?.paired()
+        await hive.refresh()
+      }
     } catch (e) {
+      if (run !== pairingRun) return
+      pairing = null
       pairingError = errorMessage(e)
     }
   }
@@ -108,13 +106,7 @@
     await hive.refresh()
   }
 
-  function hostLabel(): string {
-    if (!web) return 'Hive 2 desktop (Linux)'
-    const agent = navigator.userAgent
-    const browser = [['Edg/', 'Edge'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([mark]) => agent.includes(mark))
-    return `Hive in ${browser?.[1] ?? 'a browser'}`
-  }
-  onDestroy(() => clearInterval(pollTimer))
+  onDestroy(() => pairingRun++)
 
   const formatted = (code: string) => (code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code)
 
@@ -288,7 +280,7 @@
     {#if pairing}
       <div class="card">
         <div class="muted">Enter this code under Paired devices on an approved device to grant access.</div>
-        <div class="pair-code">{formatted(pairing.userCode)}</div>
+        <div class="pair-code" bind:this={pairCode}>{formatted(pairing.userCode)}</div>
         <div class="muted small">Waiting for approval…</div>
       </div>
     {/if}
@@ -297,12 +289,14 @@
 {/snippet}
 
 <svelte:document onvisibilitychange={() => (notifications = notificationState())} />
+<!-- Android's permission question covers the page without hiding it. -->
+<svelte:window onfocus={() => (notifications = notificationState())} />
 
 <div class="screen">
   <div class="row">
     <button class="btn" onclick={() => hive.back()} disabled={!hive.hasServer}>← Back</button>
     <h1 class="title">Settings</h1>
-    <button class="btn" onclick={() => hive.modal = {kind:'restartAgents'}}>Restart an agent…</button>
+    <button class="btn" disabled={!hive.hasServer} onclick={() => hive.modal = {kind:'restartAgents'}}>Restart an agent…</button>
   </div>
   <div class="scroll">
     <div class="settings">
@@ -311,12 +305,6 @@
         {@render webSignIn()}
         {#if !hive.signing.saved}{@render thisDevice()}{/if}
       {/if}
-      <details ontoggle={(e) => { history = e.currentTarget.open ? trace.report() : '' }}>
-        <summary>Thread history</summary>
-        <p>Last 100 steps on this device, newest first. Matching codes mean the same thread. No message text.</p>
-        <button class="btn" onclick={() => { trace.clear(); history = '' }}>Clear thread history</button>
-        <pre style="white-space: pre-wrap; overflow-wrap: anywhere; user-select: text">{history || 'No history.'}</pre>
-      </details>
       <section>
         <h2>Server</h2>
         {#if web}
@@ -348,61 +336,9 @@
         </div>
       </section>
 
-      <section>
-        <h2>Appearance</h2>
-        <div class="row" role="group" aria-label="Appearance">
-          {#each APPEARANCES as option (option.value)}
-            <button class="tile" aria-pressed={theme.appearance === option.value}
-              data-testid={`appearance-${option.value}`} onclick={() => (theme.appearance = option.value)}>{option.title}</button>
-          {/each}
-        </div>
-        <div class="small muted">Light is easier to read outdoors.</div>
-      </section>
-
-      <section>
-        <h2>Sound{feedback.supportsHaptics ? ' & haptics' : ''}</h2>
-        <div class="row" role="group" aria-label="Sound and haptics">
-          <button class="tile" aria-pressed={feedback.soundsEnabled} data-testid="toggle-sounds"
-            onclick={() => (feedback.soundsEnabled = !feedback.soundsEnabled)}>Sounds: {feedback.soundsEnabled ? 'On' : 'Off'}</button>
-          {#if feedback.supportsHaptics}
-            <button class="tile" aria-pressed={feedback.hapticsEnabled} data-testid="toggle-haptics"
-              onclick={() => (feedback.hapticsEnabled = !feedback.hapticsEnabled)}>Haptics: {feedback.hapticsEnabled ? 'On' : 'Off'}</button>
-          {/if}
-        </div>
-        <div class="small muted">
-          {#if android}
-            Short chimes for your actions and live replies. Follows your phone's ringer mode and never pauses media; toggling on plays a preview.
-          {:else}
-            Short chimes for your actions and live replies while Hive is open; toggling on plays a preview.
-          {/if}
-        </div>
-      </section>
-
-      {#if notifications}
-        <section>
-          <h2>Notifications</h2>
-          <div class="row">
-            <button class="tile" aria-pressed={notifications.on} data-testid="toggle-notifications"
-              onclick={() => setNotifications(!notifications?.on)}>Notifications: {notifications.on ? 'On' : 'Off'}</button>
-            {#if notifications.on && !notifications.allowed}
-              <button class="btn" onclick={() => phone()?.openNotificationSettings()}>Open phone settings</button>
-            {/if}
-          </div>
-          <div class="small muted" data-testid="notification-status">{notificationText(notifications)}</div>
-        </section>
-      {/if}
-
-      {#if hive.hasServer && hive.usageOn}
-        <section>
-          <h2>Quotas</h2>
-          <QuotaChips />
-          <div class="small muted">Click a quota for details. Agent tiles show what is left in each agent's pool.</div>
-        </section>
-      {/if}
-
-      {#if hive.hasServer}
-        <HostedAgents />
-        {#if !web}
+      <!-- Setting up takes three steps, in this order: the server, this device, the key. -->
+      {#if hive.hasServer && !web}
+        {@render thisDevice()}
         <section>
           <h2>Signing identity</h2>
           {#if android}
@@ -440,11 +376,69 @@
           {/if}
           {#if signingMsg}<div class:error={signingErr} role="status" data-testid="signing-msg">{signingMsg}</div>{/if}
         </section>
+      {/if}
 
-        {/if}
+      <section>
+        <h2>Appearance</h2>
+        <div class="row" role="group" aria-label="Appearance">
+          {#each APPEARANCES as option (option.value)}
+            <button class="tile" aria-pressed={theme.appearance === option.value}
+              data-testid={`appearance-${option.value}`} onclick={() => (theme.appearance = option.value)}>{option.title}</button>
+          {/each}
+        </div>
+        <div class="small muted">Light is easier to read outdoors.</div>
+      </section>
 
-        {#if !web}{@render thisDevice()}{/if}
+      <section>
+        <h2>Sound{feedback.supportsHaptics ? ' & haptics' : ''}</h2>
+        <div class="row" role="group" aria-label="Sound and haptics">
+          <button class="tile" aria-pressed={feedback.soundsEnabled} data-testid="toggle-sounds"
+            onclick={() => (feedback.soundsEnabled = !feedback.soundsEnabled)}>Sounds: {feedback.soundsEnabled ? 'On' : 'Off'}</button>
+          {#if feedback.supportsHaptics}
+            <button class="tile" aria-pressed={feedback.hapticsEnabled} data-testid="toggle-haptics"
+              onclick={() => (feedback.hapticsEnabled = !feedback.hapticsEnabled)}>Haptics: {feedback.hapticsEnabled ? 'On' : 'Off'}</button>
+          {/if}
+        </div>
+        <div class="small muted">
+          {#if android}
+            Short chimes for your actions and live replies. Follows your phone's ringer mode and never pauses media; toggling on plays a preview.
+          {:else}
+            Short chimes for your actions and live replies while Hive is open; toggling on plays a preview.
+          {/if}
+        </div>
+      </section>
 
+      {#if notifications}
+        <section>
+          <h2>Notifications</h2>
+          <div class="row">
+            <button class="tile" aria-pressed={notifications.on} data-testid="toggle-notifications"
+              onclick={() => setNotifications(!notifications?.on)}>Notifications: {notifications.on ? 'On' : 'Off'}</button>
+            {#if notifications.on && !notifications.allowed && hive.device?.paired}
+              <button class="btn" onclick={() => phone()?.openNotificationSettings()}>Open phone settings</button>
+            {/if}
+          </div>
+          <div class="small muted" data-testid="notification-status">{notificationText(notifications, !!hive.device?.paired)}</div>
+        </section>
+      {/if}
+
+      {#if hive.hasServer && hive.usageOn}
+        <section>
+          <h2>Quotas</h2>
+          <QuotaChips />
+          <div class="small muted">Click a quota for details. Agent tiles show what is left in each agent's pool.</div>
+        </section>
+      {/if}
+
+      <details ontoggle={(e) => { history = e.currentTarget.open ? trace.report() : '' }}>
+        <summary>Thread history</summary>
+        <p>Last 100 steps on this device, newest first. Matching codes mean the same thread. No message text.</p>
+        <button class="btn" onclick={() => { trace.clear(); history = '' }}>Clear thread history</button>
+        <pre style="white-space: pre-wrap; overflow-wrap: anywhere; user-select: text">{history || 'No history.'}</pre>
+      </details>
+
+      {#if hive.hasServer}
+        <HostedAgents />
         <section bind:this={pairedDevices}>
           <h2>Paired devices</h2>
           <div class="small muted">Approve or revoke other devices (a TV, for example). Each action is signed by your owner key.</div>

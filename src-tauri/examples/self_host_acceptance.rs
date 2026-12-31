@@ -54,7 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Keep the same native Core and saved test identity throughout restart.
     let mut connected = false;
     for _ in 0..12 {
-        match c.setup_claim(&claim).await {
+        match c.setup_claim(&claim, "Acceptance test").await {
             Ok(_) => {
                 connected = true;
                 break;

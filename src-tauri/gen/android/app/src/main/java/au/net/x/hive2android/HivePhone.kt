@@ -53,6 +53,15 @@ class HivePhone(private val activity: Activity) {
     activity.startActivity(intent)
   }
 
+  /** This phone was just approved: ask to notify, and register for notifications now. */
+  @JavascriptInterface
+  fun paired() = onScreen { (activity as? MainActivity)?.paired() }
+
+  /** What the owner calls this phone, or its model. */
+  @JavascriptInterface
+  fun deviceName(): String =
+    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.trim()?.ifEmpty { null } ?: Build.MODEL
+
   // ---- widget ----
 
   /** The inbox the page just loaded; empty when it no longer has one. */

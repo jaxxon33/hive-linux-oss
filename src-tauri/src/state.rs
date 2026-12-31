@@ -332,14 +332,14 @@ pub fn normalize_server_url(input: &str) -> Result<String> {
         return Ok(String::new());
     }
     let url = url::Url::parse(trimmed).map_err(|_| {
-        AppError::invalid("Enter an HTTPS server address with a trusted certificate.")
+        AppError::invalid("Enter the full HTTPS address, such as https://hive.example.com. It needs a trusted certificate.")
     })?;
     let fixture = cfg!(debug_assertions)
         && url.scheme() == "http"
         && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
     if (url.scheme() != "https" && !fixture) || url.host_str().is_none() {
         return Err(AppError::invalid(
-            "Enter an HTTPS server address with a trusted certificate.",
+            "Enter the full HTTPS address, such as https://hive.example.com. It needs a trusted certificate.",
         ));
     }
     if url.query().is_some()
