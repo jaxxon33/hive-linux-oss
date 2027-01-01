@@ -1,7 +1,13 @@
+import { compile } from 'svelte/compiler'
 import { describe, expect, it } from 'vitest'
 import threadSrc from '../components/Thread.svelte?raw'
 
 describe('Thread Snooze menu parity', () => {
+  it('compiles Thread.svelte cleanly with zero Svelte warnings', () => {
+    const compiled = compile(threadSrc, { filename: 'Thread.svelte', generate: 'client' })
+    expect(compiled.warnings).toEqual([])
+  })
+
   it('renders a full-screen dismiss backdrop under the menu when Snooze is open', () => {
     expect(threadSrc).toContain('class="snooze-dismiss"')
     expect(threadSrc).toContain('data-testid="snooze-dismiss"')

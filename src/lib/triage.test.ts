@@ -190,6 +190,7 @@ describe('snooze Set time', () => {
     const now = new Date(2026, 9, 17, 16, 0).getTime()
     expect(snoozeUntilIso('', now)).toBeNull()
     expect(snoozeUntilIso('later', now)).toBeNull()
+    expect(snoozeUntilIso('   ', now)).toBeNull()
   })
 })
 
