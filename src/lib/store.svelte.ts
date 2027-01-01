@@ -1,5 +1,5 @@
 import { isWorking, type WorkingActivity } from './working'
-import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
+import { api, ApiError, errorMessage, type DeviceStatus, type PairingStart, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import { displayAccess, type DisplayAccess, type DisplayList, type TvItem } from './displays'
 import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriageChannel, TriagePayload, TriageThread, UsagePayload } from './types'
@@ -16,6 +16,8 @@ import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
 import { needsYouSnapshot, phone } from './phone'
+import { PAIRING_LIMIT_MS, PAIRING_POLL_MS, waitForApproval } from './pairing'
+export { PAIRING_LIMIT_MS, PAIRING_POLL_MS }
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -128,6 +130,13 @@ class Hive {
   backend = $state<{ version: string; commit: string } | null>(null)
   app = $state<{ version: string; commit: string } | null>(null)
   device = $state<DeviceStatus | null>(null)
+  /** The pairing in progress. Lives on the store, not in Settings, so leaving
+   *  Settings never drops the code or stops waiting for approval. */
+  pairing = $state<PairingStart | null>(null)
+  pairingError = $state<string | null>(null)
+  pairingStarting = $state(false)
+  private pairingRun = 0
+  private wakePairing: (() => void) | null = null
   /** Last desktop status this app may see. Null hides the home tile. */
   desktop = $state<DesktopStatus | null>(null)
   desktopError = $state<string | null>(null)
@@ -356,6 +365,82 @@ class Hive {
     this.telemetryFailures = 0
     void this.refresh()
     void this.refreshTelemetry()
+    if (this.pairing && this.wakePairing) {
+      const wake = this.wakePairing
+      this.wakePairing = null
+      wake()
+    }
+  }
+
+  cancelPairing() {
+    this.pairingRun++
+    const wake = this.wakePairing
+    this.wakePairing = null
+    wake?.()
+    this.pairingStarting = false
+    this.pairing = null
+    this.pairingError = null
+  }
+
+  async beginPairing(label: string): Promise<boolean> {
+    if (!this.server || this.switching) return false
+    this.cancelPairing()
+    this.pairingStarting = true
+    const run = this.pairingRun
+    const epoch = this.connectionEpoch
+    const active = () => run === this.pairingRun && epoch === this.connectionEpoch && !this.switching
+    try {
+      const start = await api.pairingStart(label)
+      if (!active()) return false
+      this.pairingStarting = false
+      this.pairing = start
+      void this.waitForPairing(start.deviceCode, run, epoch)
+      return true
+    } catch (e) {
+      if (!active()) return false
+      this.pairingStarting = false
+      this.pairing = null
+      this.pairingError = errorMessage(e)
+      return false
+    }
+  }
+
+  private async waitForPairing(deviceCode: string, run: number, epoch: number) {
+    const stopped = () =>
+      run !== this.pairingRun ||
+      epoch !== this.connectionEpoch ||
+      this.switching ||
+      this.pairing?.deviceCode !== deviceCode
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          clearTimeout(timer)
+          if (this.wakePairing === finish) this.wakePairing = null
+          resolve()
+        }
+        const timer = setTimeout(finish, ms)
+        this.wakePairing = finish
+      })
+    try {
+      const answer = await waitForApproval(() => api.pairingPoll(deviceCode), stopped, sleep)
+      if (answer === 'stopped' || stopped()) return
+      if (answer === 'expired') {
+        this.pairing = null
+        this.pairingError = 'The code expired. Try again.'
+        return
+      }
+      this.pairingError = null
+      phone()?.paired()
+      await this.refresh()
+      if (!stopped()) this.pairing = null
+    } catch (e) {
+      if (stopped()) return
+      this.pairing = null
+      this.pairingError = errorMessage(e)
+    }
   }
 
   stop() {
@@ -368,6 +453,7 @@ class Hive {
     this.telemetryGuard.invalidate()
     clearTimeout(this.telemetryTimer)
     this.telemetryTimer = undefined
+    this.cancelPairing()
   }
 
   connectionEpoch = $state(0)
@@ -503,6 +589,7 @@ class Hive {
       this.readShown = read
       if (this.device?.paired && device?.paired === false) trace.clear()
       this.device = device
+      if (device?.paired && (this.pairing || this.pairingStarting)) this.cancelPairing()
       this.payload = payload
       this.inboxSavedAt = null
       this.error = null
