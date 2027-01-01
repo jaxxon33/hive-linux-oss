@@ -8,6 +8,9 @@
     deckEndLabel,
     deckDrop,
     deckPlace,
+    deckQueue,
+    deckReadOnlyBanner,
+    deckReadOnlyError,
     deckResolve,
     localInputValue,
     SNOOZE_PRESETS,
@@ -31,14 +34,19 @@
   let applyMotion: (() => void) | undefined
 
   const threads = $derived(hive.payload?.threads ?? [])
-  const place = $derived(hive.deck ? deckPlace(hive.deck, threads, scope) : null)
+  const place = $derived(hive.payload && hive.deck ? deckPlace(hive.deck, threads, scope) : null)
   const card = $derived(place?.kind === 'card' ? threads.find((t) => t.rootId === place.rootId) : undefined)
   const endLabel = $derived(place?.kind === 'end' ? deckEndLabel(place.end) : '')
+  const readOnlyBanner = $derived(deckReadOnlyBanner({ inboxSavedAt: hive.inboxSavedAt, device: hive.device }))
 
   $effect(() => {
-    const current = hive.deck
     const list = hive.payload?.threads
-    if (!current || !list) return
+    if (!list) return
+    const current = hive.deck
+    if (!current) {
+      hive.deck = deckQueue(list, scope)
+      return
+    }
     const resolved = deckResolve(current, list, scope)
     if (resolved.index !== current.index) hive.deck = resolved
   })
@@ -101,7 +109,7 @@
       return
     }
     if (!hive.canTriage) {
-      actionError = 'Connect this device in Settings to snooze.'
+      actionError = deckReadOnlyError({ inboxSavedAt: hive.inboxSavedAt, device: hive.device })
       feedback.play('failed')
       spring()
       return
@@ -229,7 +237,13 @@
   {#if showSnooze}
     <button type="button" class="snooze-dismiss" aria-label="Close snooze" onclick={dismissSnooze}></button>
   {/if}
-  {#if place?.kind === 'end'}
+  {#if !hive.payload || !hive.deck}
+    {#if hive.error}
+      <div class="error" role="alert" data-testid="deck-load-error">{hive.error}</div>
+    {:else}
+      <div class="card deck-loading muted" data-testid="deck-loading" role="status">Loading the hive…</div>
+    {/if}
+  {:else if place?.kind === 'end'}
     <div class="card deck-end" data-testid="deck-end">
       <h2>{endLabel}</h2>
     </div>
@@ -298,10 +312,10 @@
       </div>
     </div>
     {#if !hive.canTriage}
-      <div class="small muted">Connect this device in Settings (pair it, or save your signing identity) to snooze.</div>
+      <div class="small muted" data-testid="deck-readonly">{readOnlyBanner}</div>
     {/if}
   {/if}
-  {#if actionError}<div class="error" role="alert">{actionError}</div>{/if}
+  {#if actionError}<div class="error" role="alert" data-testid="deck-error">{actionError}</div>{/if}
 </div>
 
 <style>
@@ -316,7 +330,7 @@
   }
   .deck-card.anim { transition: transform 180ms ease-in; }
   .deck-title { font-size: 1.35rem; line-height: 1.3; }
-  .deck-end { min-height: 180px; align-content: center; }
+  .deck-loading, .deck-end { min-height: 180px; align-content: center; }
   .deck-end h2 { margin: 0; }
   .snooze-dismiss {
     position: fixed;

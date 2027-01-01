@@ -236,12 +236,10 @@ class Hive {
     return nextThread(this.payload, after)
   }
 
-  /** Home Next: one queue, captured now. Empty when nothing needs you. */
+  /** Home Next: one queue, captured once the inbox has loaded. Opens into Loading or All clear when needed. */
   openDeck() {
-    const queue = deckQueue(this.payload?.threads ?? [], { kind: 'home' })
-    if (queue.rootIds.length === 0) return
-    this.deck = queue
-    this.go({ name: 'deck' })
+    this.deck = this.payload ? deckQueue(this.payload.threads, { kind: 'home' }) : null
+    if (this.route.name !== 'deck') this.go({ name: 'deck' })
   }
 
   titleOf(channelId: string) {
@@ -321,6 +319,7 @@ class Hive {
     if (this.inboxSavedAt !== null) {
       this.payload = null
       this.inboxSavedAt = null
+      this.deck = null
     }
   }
 
@@ -403,6 +402,7 @@ class Hive {
     this.displayAccess = 'none'
     this.payload = null
     this.inboxSavedAt = null
+    this.deck = null
     clearInbox(localStorage)
     phone()?.needsYou('')
     this.usage = null

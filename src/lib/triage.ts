@@ -132,6 +132,32 @@ export function deckEndLabel(end: DeckEnd): string {
   return end.kind === 'all-clear' ? 'All clear' : `End of review, ${end.count} left pending`
 }
 
+export interface ReadOnlyContext {
+  inboxSavedAt: number | null
+  device: { paired: boolean; scope?: 'view' | 'triage' | null } | null
+}
+
+/** Read-only banner shown under a Deck card when triage writes are unavailable (matching iPhone). */
+export function deckReadOnlyBanner(ctx: ReadOnlyContext): string {
+  if (ctx.inboxSavedAt !== null) return 'Connect to the server to settle and snooze.'
+  if (ctx.device?.paired && ctx.device.scope === 'view') return 'This device is view-only.'
+  return 'Connect this device in Settings (pair it, or save your signing identity) to snooze.'
+}
+
+/** Error shown when attempting to snooze from the Deck while read-only (matching iPhone). */
+export function deckReadOnlyError(ctx: ReadOnlyContext): string {
+  if (ctx.inboxSavedAt !== null) return 'Connect to the server to make changes.'
+  if (ctx.device?.paired && ctx.device.scope === 'view') return 'This device is view-only.'
+  return 'Connect this device in Settings to snooze.'
+}
+
+/** Read-only banner shown in Thread actions when triage writes are unavailable (matching iPhone). */
+export function threadReadOnlyBanner(ctx: ReadOnlyContext): string {
+  if (ctx.inboxSavedAt !== null) return 'Settle and snooze return when the server answers.'
+  if (ctx.device?.paired && ctx.device.scope === 'view') return 'This device is view-only.'
+  return 'Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.'
+}
+
 export type HiveFilter = 'needsYou' | 'decisions' | 'done' | 'waiting' | 'suggestions'
 
 export const FILTER_TITLES: Record<HiveFilter, string> = {
