@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendMention, blocks, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, extractImages, hasMessageContent, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, withMentions } from './text'
+import { appendMention, blocks, COMPOSER_QUICK_PROMPTS, composeQuickPrompt, enterSends, extractImages, hasMessageContent, inlineSegments, isRelayMedia, sniffImageType, stripImageRefs, tableCells, openMessageLink, threadLinkRootId, withMentions } from './text'
 
 const SHA = 'a'.repeat(64)
 const SHA2 = 'b'.repeat(64)
@@ -160,4 +160,116 @@ it('a draft that only names its recipients has nothing to keep', () => {
   expect(hasMessageContent('@Bee @Bee Two ', ['Bee', 'Bee Two'])).toBe(false)
   expect(hasMessageContent('@Bee @Bee Two go', ['Bee', 'Bee Two'])).toBe(true)
   expect(hasMessageContent('@Someone', ['Bee'])).toBe(true)
+})
+
+
+describe('threadLinkRootId', () => {
+  const id = '0a'.repeat(32)
+
+  it('parses https and hive2 thread links into a lowercase 64-hex root id', () => {
+    expect(threadLinkRootId(`https://x.net.au/hive/thread/${id}`)).toBe(id)
+    expect(threadLinkRootId(`https://x.net.au/hive/thread/${id}/`)).toBe(id)
+    expect(threadLinkRootId(`https://x.net.au/hive/thread/${id}?utm_source=chat#top`)).toBe(id)
+    expect(threadLinkRootId(`HTTPS://X.NET.AU/hive/thread/${id.toUpperCase()}`)).toBe(id)
+    expect(threadLinkRootId(`hive2://thread/${id}`)).toBe(id)
+    expect(threadLinkRootId(`hive2://thread/${id}/`)).toBe(id)
+    expect(threadLinkRootId(`HIVE2://THREAD/${id.toUpperCase()}?from=chat`)).toBe(id)
+  })
+
+  it('rejects other hosts, schemes, short/long ids, extra paths and credentials', () => {
+    for (const bad of [
+      '',
+      'not a url',
+      'https://x.net.au/hive',
+      'https://x.net.au/hive/thread/',
+      `https://x.net.au/hive/thread/${id.slice(0, -1)}`,
+      `https://x.net.au/hive/thread/${id}0`,
+      `https://x.net.au/hive/thread/${id}/more`,
+      `https://x.net.au/hive/thread/${id}//`,
+      `https://x.net.au/hive/thread/..%2F${id.slice(3)}`,
+      `https://x.net.au.example.com/hive/thread/${id}`,
+      `https://x.net.au:8443/hive/thread/${id}`,
+      `https://user@x.net.au/hive/thread/${id}`,
+      `https://example.com/hive/thread/${id}`,
+      `http://x.net.au/hive/thread/${id}`,
+      'hive2://home',
+      'hive2://new-thread?channel=general',
+      'hive2://thread/',
+      `hive2://thread/${id.slice(0, -1)}`,
+      `hive2://thread/${id}/more`,
+      'javascript:alert(1)',
+    ]) {
+      expect(threadLinkRootId(bad), bad).toBeNull()
+    }
+  })
+})
+
+describe('inlineSegments hive2 thread links', () => {
+  const id = '0a'.repeat(32)
+
+  it('linkifies bare and markdown hive2://thread/<64-hex> links and strips trailing punctuation', () => {
+    const bare = inlineSegments(`See hive2://thread/${id}.`)
+    expect(bare).toEqual([
+      { type: 'text', text: 'See ' },
+      { type: 'link', text: `hive2://thread/${id}`, href: `hive2://thread/${id}` },
+      { type: 'text', text: '.' },
+    ])
+    const md = inlineSegments(`Open [that thread](hive2://thread/${id}) now`)
+    expect(md).toEqual([
+      { type: 'text', text: 'Open ' },
+      { type: 'link', text: 'that thread', href: `hive2://thread/${id}` },
+      { type: 'text', text: ' now' },
+    ])
+  })
+
+  it('leaves non-thread or invalid hive2 links as plain text', () => {
+    const s = inlineSegments(
+      `hive2://home hive2://thread/short hive2://thread/${id}/more hive2://thread/${id}// hive2://thread/${id}0 hive2://thread/${id}xyz hive2://thread/${id}-extra [bad](hive2://thread/${id}xyz) [bad](hive2://thread/${id}/more)`,
+    )
+    expect(s.some((seg) => seg.type === 'link')).toBe(false)
+  })
+
+  it('linkifies parenthesized, trailing-slash, query, and question-mark-terminated hive2 links cleanly', () => {
+    expect(inlineSegments(`Did you see hive2://thread/${id}?`)).toEqual([
+      { type: 'text', text: 'Did you see ' },
+      { type: 'link', text: `hive2://thread/${id}`, href: `hive2://thread/${id}` },
+      { type: 'text', text: '?' },
+    ])
+    expect(inlineSegments(`(hive2://thread/${id})`)).toEqual([
+      { type: 'text', text: '(' },
+      { type: 'link', text: `hive2://thread/${id}`, href: `hive2://thread/${id}` },
+      { type: 'text', text: ')' },
+    ])
+    expect(inlineSegments(`Check hive2://thread/${id}/?from=chat.`)).toEqual([
+      { type: 'text', text: 'Check ' },
+      { type: 'link', text: `hive2://thread/${id}/?from=chat`, href: `hive2://thread/${id}/?from=chat` },
+      { type: 'text', text: '.' },
+    ])
+  })
+})
+
+describe('openMessageLink', () => {
+  const id = '0a'.repeat(32)
+
+  it('routes https and hive2 thread links in-app without calling openExternal', () => {
+    const threads: string[] = []
+    const external: string[] = []
+    const actions = { openThread: (r: string) => threads.push(r), openExternal: (u: string) => external.push(u) }
+    expect(openMessageLink(`https://x.net.au/hive/thread/${id}`, actions)).toBe('thread')
+    expect(openMessageLink(`hive2://thread/${id.toUpperCase()}`, actions)).toBe('thread')
+    expect(threads).toEqual([id, id])
+    expect(external).toEqual([])
+  })
+
+  it('routes other http(s) links externally and ignores non-http schemes', () => {
+    const threads: string[] = []
+    const external: string[] = []
+    const actions = { openThread: (r: string) => threads.push(r), openExternal: (u: string) => external.push(u) }
+    expect(openMessageLink('https://example.test/docs', actions)).toBe('external')
+    expect(openMessageLink('http://x.net.au/hive/thread/' + id, actions)).toBe('external')
+    expect(openMessageLink('hive2://home', actions)).toBe('ignored')
+    expect(openMessageLink('javascript:alert(1)', actions)).toBe('ignored')
+    expect(threads).toEqual([])
+    expect(external).toEqual(['https://example.test/docs', `http://x.net.au/hive/thread/${id}`])
+  })
 })

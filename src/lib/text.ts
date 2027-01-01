@@ -9,7 +9,55 @@ export type Segment =
   | { type: 'link'; text: string; href: string }
   | { type: 'mention'; text: string; name: string }
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(\*[^*\n]+\*)/g
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|hive2:\/\/thread\/[0-9a-fA-F]{64}(?:\/?(?:[?#][^\s)]*)?)?)\))|((?:https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|hive2:\/\/thread\/[0-9a-fA-F]{64}(?:\/(?=[?#\s<>()[\].,;:!?'"]|$)|(?=[?#\s<>()[\].,;:!?'"]|$))(?:[?#][^\s<>()]*[^\s<>().,;:!?'"])?))|(\*[^*\n]+\*)/gi
+
+const THREAD_WEB_HOST = 'x.net.au'
+const THREAD_WEB_PATH = '/hive/thread/'
+const THREAD_ID = /^[0-9a-f]{64}$/
+
+/**
+ * The thread a `hive2://thread/<id>` or `https://x.net.au/hive/thread/<id>` link
+ * points at, or null for any other URL. Mirrors `NeedsYouLink.rootId` on Apple.
+ */
+export function threadLinkRootId(href: string): string | null {
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return null
+  }
+  if (url.username !== '' || url.password !== '' || url.port !== '') return null
+  let raw: string
+  if (url.protocol === 'https:') {
+    if (url.hostname.toLowerCase() !== THREAD_WEB_HOST || !url.pathname.startsWith(THREAD_WEB_PATH)) return null
+    raw = url.pathname.slice(THREAD_WEB_PATH.length)
+  } else if (url.protocol === 'hive2:') {
+    if (url.hostname.toLowerCase() !== 'thread' || !url.pathname.startsWith('/')) return null
+    raw = url.pathname.slice(1)
+  } else {
+    return null
+  }
+  if (raw.endsWith('/')) raw = raw.slice(0, -1)
+  const id = raw.toLowerCase()
+  return THREAD_ID.test(id) ? id : null
+}
+
+/** Route a tapped message link: Hive thread links stay in-app; other http(s) links open externally. */
+export function openMessageLink(
+  href: string,
+  actions: { openThread: (rootId: string) => void; openExternal: (url: string) => void },
+): 'thread' | 'external' | 'ignored' {
+  const rootId = threadLinkRootId(href)
+  if (rootId) {
+    actions.openThread(rootId)
+    return 'thread'
+  }
+  if (/^https?:\/\//i.test(href)) {
+    actions.openExternal(href)
+    return 'external'
+  }
+  return 'ignored'
+}
 
 /** Split inline Markdown into segments (whitespace preserved). */
 export function inlineSegments(text: string): Segment[] {
