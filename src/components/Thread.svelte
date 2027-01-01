@@ -54,6 +54,10 @@
   let snoozeAt = $state('')
   $effect(() => {
     if (!showSnooze) pickTime = false
+    else if (!thread || !hive.canTriage || canWake(thread.status)) {
+      showSnooze = false
+      pickTime = false
+    }
   })
   let busy = $state(false)
   let acceptError = $state<string | null>(null)
@@ -287,8 +291,18 @@
     await performAndAdvance(current => hive.settleThread(current, settleItem(current, events)))
   }
 
-  async function doSnooze(preset: string) {
+  function dismissSnooze() {
     showSnooze = false
+    pickTime = false
+  }
+
+  function toggleSnooze() {
+    if (!thread || !hive.canTriage || canWake(thread.status)) return
+    showSnooze = !showSnooze
+  }
+
+  async function doSnooze(preset: string) {
+    dismissSnooze()
     await performAndAdvance(current => hive.snoozeThread(current, preset))
   }
 
@@ -300,7 +314,7 @@
   async function doSnoozeUntil() {
     const until = snoozeUntilIso(snoozeAt)
     if (!until) return
-    showSnooze = false
+    dismissSnooze()
     await performAndAdvance(current => hive.snoozeThreadUntil(current, until))
   }
 
@@ -530,11 +544,11 @@
     hive.threadHandlers = {
       settle: () => void doSettle(),
       next: doNext,
-      snooze: () => (showSnooze = !showSnooze),
+      snooze: toggleSnooze,
       reply: () => reply(),
       dismiss: () => {
         if (!showSnooze) return false
-        showSnooze = false
+        dismissSnooze()
         return true
       },
     }
@@ -683,22 +697,32 @@
             {#if canWake(thread.status)}
               <button class="btn" data-testid="wake" onclick={doWake} disabled={busy}>Wake</button>
             {:else}
-              <button class="btn" onclick={() => (showSnooze = !showSnooze)} aria-haspopup="menu" aria-expanded={showSnooze}>Snooze…</button>
+              <button type="button" class="btn" data-testid="snooze" onclick={toggleSnooze} aria-haspopup="menu" aria-expanded={showSnooze}>Snooze…</button>
             {/if}
             <button class="btn" data-testid="next" onclick={doNext}>Next</button>
             {#if showSnooze}
+              <button
+                type="button"
+                class="snooze-dismiss"
+                aria-label="Close snooze"
+                data-testid="snooze-dismiss"
+                onclick={dismissSnooze}
+              ></button>
               <div class="menu snooze-menu" role="menu">
                 {#each SNOOZE_PRESETS as preset}
-                  <button role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
+                  <button type="button" role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
                 {/each}
                 {#if pickTime}
-                  <div class="row" style="gap:6px;padding:6px">
+                  <div class="snooze-time">
                     <!-- svelte-ignore a11y_autofocus -->
                     <input type="datetime-local" bind:value={snoozeAt} min={localInputValue(new Date())} aria-label="Snooze until" data-testid="snooze-time-picker" autofocus />
-                    <button class="btn primary" onclick={doSnoozeUntil} disabled={busy || !snoozeUntilIso(snoozeAt)} data-testid="snooze-time-confirm">Snooze</button>
+                    <div class="snooze-time-actions">
+                      <button type="button" class="btn" onclick={dismissSnooze} data-testid="snooze-time-cancel">Cancel</button>
+                      <button type="button" class="btn primary" onclick={doSnoozeUntil} disabled={busy || !snoozeUntilIso(snoozeAt)} data-testid="snooze-time-confirm">Snooze</button>
+                    </div>
                   </div>
                 {:else}
-                  <button role="menuitem" onclick={openTimePicker}>Set time…</button>
+                  <button type="button" role="menuitem" onclick={openTimePicker}>Set time…</button>
                 {/if}
               </div>
             {/if}
@@ -742,3 +766,60 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .snooze-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: default;
+  }
+  .snooze-time {
+    display: grid;
+    gap: 8px;
+    padding: 6px;
+  }
+  .snooze-time input {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  .snooze-time-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .snooze-time-actions .btn {
+    background: var(--border);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 14px;
+    text-align: center;
+  }
+  .snooze-time-actions .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .snooze-time-actions .btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .snooze-time-actions .btn.primary {
+    background: var(--primary);
+    color: var(--dark);
+    font-weight: 600;
+  }
+  @media (max-width: 600px) {
+    .snooze-dismiss {
+      background: rgba(17, 17, 27, 0.4);
+    }
+    .snooze-time-actions .btn {
+      padding: 10px 14px;
+    }
+  }
+</style>

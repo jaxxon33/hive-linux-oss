@@ -226,6 +226,67 @@ const checks = {
     await page.clickText('← Back')
     await inbox()
   },
+
+  async 'thread snooze menu dismisses on outside tap, cancels Set time, and clamps under 60s'() {
+    await signIn()
+    await openThread(ASK)
+    // Open Snooze menu and verify tapping outside hits the dismiss backdrop and closes it.
+    await page.click('[data-testid=snooze]')
+    await page.present('.snooze-menu')
+    await page.present('[data-testid=snooze-dismiss]')
+    assert.equal(await page.evaluate(`(() => {
+      const settle = document.querySelector('[data-testid=settle]').getBoundingClientRect()
+      const hit = document.elementFromPoint(settle.left + settle.width / 2, settle.top + settle.height / 2)
+      return hit?.dataset?.testid ?? null
+    })()`), 'snooze-dismiss')
+    assert.equal(await page.evaluate(`(() => {
+      const item = document.querySelector('.snooze-menu [role=menuitem]').getBoundingClientRect()
+      const hit = document.elementFromPoint(item.left + item.width / 2, item.top + item.height / 2)
+      return !!hit?.closest('.snooze-menu')
+    })()`), true)
+    await page.click('[data-testid=snooze-dismiss]')
+    await page.until(`!document.querySelector('.snooze-menu')`, 'snooze menu to close on outside tap')
+    assert.equal((await state()).log.filter(r => r.path === '/api/triage').length, 0)
+
+    // Open Set time… and cancel without snoozing.
+    await page.click('[data-testid=snooze]')
+    await page.clickText('Set time…')
+    await page.present('[data-testid=snooze-time-picker]')
+    await page.present('[data-testid=snooze-time-cancel]')
+    await page.click('[data-testid=snooze-time-cancel]')
+    await page.until(`!document.querySelector('.snooze-menu')`, 'snooze menu to close on Cancel')
+    assert.equal((await state()).log.filter(r => r.path === '/api/triage').length, 0)
+
+    // Empty value disables Snooze; a time under 60s ahead (in the past) stays enabled and clamps to now + 60s.
+    await page.click('[data-testid=snooze]')
+    await page.clickText('Set time…')
+    await page.present('[data-testid=snooze-time-picker]')
+    await page.evaluate(`{
+      const input = document.querySelector('[data-testid=snooze-time-picker]')
+      input.value = ''
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }`)
+    await page.until(`document.querySelector('[data-testid=snooze-time-confirm]')?.disabled === true`, 'snooze confirm to disable when empty')
+    const before = Date.now()
+    await page.evaluate(`{
+      const input = document.querySelector('[data-testid=snooze-time-picker]')
+      const past = new Date(Date.now() - 120_000)
+      const pad = n => String(n).padStart(2, '0')
+      input.value = [past.getFullYear(), pad(past.getMonth() + 1), pad(past.getDate())].join('-') + 'T' + pad(past.getHours()) + ':' + pad(past.getMinutes())
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }`)
+    await page.until(`document.querySelector('[data-testid=snooze-time-confirm]')?.disabled === false`, 'snooze confirm to enable for under-60s time')
+    await page.click('[data-testid=snooze-time-confirm]')
+    await page.until(`!document.querySelector('.snooze-menu')`, 'snooze menu to close after confirm')
+    await page.present('[data-testid=undo-triage]')
+    const writes = (await state()).log.filter(r => r.path === '/api/triage').map(r => JSON.parse(r.body))
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].action, 'snooze')
+    assert.deepEqual(writes[0].rootIds, [ASK])
+    const untilMs = Date.parse(writes[0].until)
+    assert.ok(untilMs >= before + 59_000 && untilMs <= Date.now() + 65_000, `expected clamped ~now+60s, got ${writes[0].until}`)
+  },
 }
 
 const only = process.argv[2]
