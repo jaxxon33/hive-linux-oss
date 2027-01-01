@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { api as serverApi, errorMessage } from '../lib/api'
   import { relative } from '../lib/dates'
-  import { groupSearchHits, newestPerThread } from '../lib/search'
+  import { createSearchController, groupSearchHits, newestPerThread } from '../lib/search'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
@@ -16,19 +16,20 @@
   let hits = $state<SearchHit[]>([])
   let searching = $state(false)
   let error = $state<string | null>(null)
-  let timer: ReturnType<typeof setTimeout> | undefined
   let field: HTMLInputElement | undefined = $state()
-  // A monotonically increasing token so a late reply to an earlier query cannot
-  // overwrite a newer one (e.g. typing alpha, then beta, then alpha again).
-  let requestGen = 0
+
+  const controller = createSearchController({
+    search: async (text) => (await api.search(text, rootId)).items,
+    formatError: errorMessage,
+    onHits: (items) => (hits = items),
+    onSearching: (value) => (searching = value),
+    onError: (value) => (error = value),
+  })
 
   // Ready to type as soon as Search opens (2026-10-17).
   onMount(() => {
     field?.focus()
-    return () => {
-      clearTimeout(timer)
-      ++requestGen
-    }
+    return () => controller.cancel()
   })
 
   const trimmed = $derived(query.trim())
@@ -39,45 +40,29 @@
   const flat = $derived(inThread ? [] : newestPerThread(hits))
 
   function schedule() {
-    clearTimeout(timer)
-    const gen = ++requestGen
-    const text = query.trim()
-    hits = []
-    error = null
-    if (text.length < 2) {
-      searching = false
-      return
-    }
-    searching = true
-    timer = setTimeout(() => void run(text, gen), 250)
+    controller.schedule(query)
   }
 
-  async function run(text: string, gen: number) {
-    if (gen !== requestGen) return
-    try {
-      const found = await api.search(text, rootId)
-      if (gen !== requestGen) return // a newer query superseded this one
-      hits = found.items
-      searching = false
-    } catch (e) {
-      if (gen !== requestGen) return
-      error = errorMessage(e)
-      hits = []
-      searching = false
-    }
+  function submit(e: SubmitEvent) {
+    e.preventDefault()
+    controller.submit(query)
   }
 </script>
 
 <Modal title={rootId ? 'Search this thread' : 'Search'} onclose={() => (hive.modal = null)}>
-  <input
-    type="search"
-    placeholder="Search messages"
-    bind:value={query}
-    bind:this={field}
-    oninput={schedule}
-    data-testid="hive-search-field"
-    aria-label={rootId ? 'Search this thread' : 'Search messages'}
-  />
+  <form class="search-form" onsubmit={submit}>
+    <input
+      type="search"
+      placeholder="Search messages"
+      autocapitalize="none"
+      enterkeyhint="search"
+      bind:value={query}
+      bind:this={field}
+      oninput={schedule}
+      data-testid="hive-search-field"
+      aria-label={rootId ? 'Search this thread' : 'Search messages'}
+    />
+  </form>
   {#if error}
     <div class="error" role="alert">{error}</div>
   {:else if searching}
@@ -110,3 +95,21 @@
   {/if}
   {/if}
 </Modal>
+
+<style>
+  .search-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  .search-form input {
+    width: 100%;
+  }
+  .search-snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
+</style>
