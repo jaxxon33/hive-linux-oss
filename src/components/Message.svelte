@@ -3,7 +3,7 @@
   import { agentHue } from '../lib/agent-colour'
   import { relative } from '../lib/dates'
   import { isOwner } from '../lib/progress'
-  import { blocks, extractImages, inlineSegments, sameName, stripImageRefs, withMentions } from '../lib/text'
+  import { blocks, extractImages, inlineSegments, sameName, stripImageRefs, openMessageLink, withMentions } from '../lib/text'
   import type { ThreadEvent } from '../lib/types'
   import DriveVideo from './DriveVideo.svelte'
   import Shot from './Shot.svelte'
@@ -49,7 +49,10 @@
 
   function open(e: MouseEvent, href: string) {
     e.preventDefault()
-    if (/^https?:\/\//i.test(href)) void openUrl(href)
+    openMessageLink(href, {
+      openThread: (target) => hive.openThread({ rootId: target }),
+      openExternal: (url) => void openUrl(url),
+    })
   }
 </script>
 
