@@ -491,8 +491,9 @@ class Hive {
     const read = ++this.readsStarted
     const superseded = () =>
       epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision || read < this.readShown
+    let device: DeviceStatus | null = null
     try {
-      const device = await api.deviceStatus().catch(() => null)
+      device = await api.deviceStatus().catch(() => null)
       const payload = await api.triage()
       if (superseded()) return
       this.readShown = read
@@ -512,6 +513,9 @@ class Hive {
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
         this.refused = true
+        // Settings offers to sign in or connect again only once it knows.
+        if (device) this.device = device
+        void this.refreshSigning()
         phone()?.needsYou('')
         trace.clear()
         this.forgetSavedInbox()
