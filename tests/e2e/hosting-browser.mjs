@@ -49,7 +49,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride',{width:1100,height:1000,deviceScaleFactor:1,mobile:false})
   const source=String.raw`
     const owner='a'.repeat(64),agent='b'.repeat(64),channel='11111111-1111-4111-8111-111111111111';
-    window.fixture={server:'',saved:false,claimed:false,paired:false,providers:[],agents:[],creates:0,loseCreate:true,calls:[]};
+    window.fixture={server:sessionStorage.getItem('fixture.server')||'',saved:false,claimed:false,paired:false,providers:[],agents:[],creates:0,loseCreate:true,calls:[]};
     const f=window.fixture, now=()=>new Date().toISOString();
     const status=()=>({claimed:f.claimed,installPubkey:'c'.repeat(64),owner:f.claimed?owner:null,release:'public fixture',version:{version:'1',commit:'fixture'},capabilities:{bootstrap:['setup-status-v1'],hosted:{available:true,capabilities:['agent-create-request-id-v1','provider-create-only-v1'],providerKinds:['openai-compatible']}}});
     const payload=()=>({revision:1,generatedAt:now(),needsYou:0,counts:{decisions:0,done:0,unclassified:0,waiting:0,seedsDue:0},channels:f.claimed?[{channelId:channel,channelName:'My project',channelType:'stream',status:'settled',counts:{needs_you:0,in_flight:0,snoozed:0,settled:0},lastAt:now()}]:[],threads:[]});
@@ -58,7 +58,7 @@ try {
       switch(cmd){
         case 'app_info':return {version:'fixture',commit:'hosting-preview'};
         case 'config_get':return f.server;
-        case 'config_set_server':if(args.url.includes('/bad'))throw {message:'Use only the server origin.'};f.server=args.url;return f.server;
+        case 'config_set_server':if(args.url.includes('/bad'))throw {message:'Use only the server origin.'};f.server=args.url;sessionStorage.setItem('fixture.server',f.server);return f.server;
         case 'signing_status':return {saved:f.saved,pubkey:f.saved?owner:null};
         case 'server_review':return {server:f.server,previous:status(),current:{...status(),installPubkey:'d'.repeat(64)}};
         case 'server_trust_replacement':if(args.expected.installPubkey!=='d'.repeat(64))throw Error('Wrong reviewed identity');f.saved=false;f.paired=false;f.trusted=true;return;
@@ -112,6 +112,17 @@ try {
   await clickText('Save address')
   await until(`document.body.innerText.includes('Ready for its first owner')`)
   assert.equal(await evaluate(`document.body.innerText.includes('Saved.')`),true)
+  // Unclaimed server setup gate: Back, Android back, deep links and reload all stay in Settings.
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="setup-gate-notice"]')`),true)
+  assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← Back').disabled`),true)
+  assert.equal(await evaluate(`window.__hiveBack()`),false)
+  assert.equal(await evaluate(`window.__hiveOpenThread('${'1'.repeat(64)}',null)`),true)
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="setup-gate-notice"]')`),true)
+  assert.equal(await evaluate(`localStorage.getItem('hive.setup.pending.https://hive.fixture.example')`),'1')
+  await cdp('Page.reload')
+  await until(`document.body.innerText.includes('Ready for its first owner')`)
+  assert.equal(await evaluate(`!!document.querySelector('[data-testid="setup-gate-notice"]')`),true)
+  assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← Back').disabled`),true)
   await clickText('Create my signing identity')
   await until(`!!document.querySelector('[aria-label="Recovery key"]')`)
   assert.equal(await evaluate(`document.querySelector('[aria-label="Recovery key"]').value.startsWith('nsec1')`),true)
@@ -126,6 +137,9 @@ try {
   await clickText('Claim my server')
   await until(`document.body.innerText.includes('Server claimed and this device connected')`)
   assert.equal(await evaluate(`document.querySelector('[aria-label="First-owner claim code"]')===null`),true)
+  assert.equal(await evaluate(`document.querySelector('[data-testid="setup-gate-notice"]')===null`),true)
+  assert.equal(await evaluate(`localStorage.getItem('hive.setup.pending.https://hive.fixture.example')`),null)
+  assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← Back').disabled`),false)
   await clickText('Load agents and connections')
   await until(`!!document.querySelector('[aria-label="Connection ID"]')`)
   await input('[aria-label="Connection ID"]','phone test')
@@ -219,6 +233,12 @@ try {
   await clickText('Trust this server and clear saved access')
   await until('fixture.trusted===true && fixture.saved===false')
   assert.equal(await evaluate(`Object.keys(localStorage).some(k=>k.startsWith('hive.hosted.create|'+fixture.server+'|'))`),false)
+  // After claim, Back leaves Settings for Home; Settings remains reachable from Home.
+  await until(`!!document.querySelector('[data-testid="server-url"]') && ![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← Back')?.disabled`)
+  await clickText('← Back')
+  await until(`!!document.querySelector('button[aria-label="Settings"]')`)
+  await evaluate(`document.querySelector('button[aria-label="Settings"]').click()`)
+  await until(`!!document.querySelector('[data-testid="server-url"]')`)
   await input('[data-testid="server-url"]','')
   await clickText('Save address')
   await until(`document.body.innerText.includes('Server address cleared.')`)

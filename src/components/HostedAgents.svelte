@@ -48,6 +48,7 @@
   }
   async function check() {
     status = await api.setupStatus()
+    hive.applySetupStatus(hive.server, status)
     const saved = localStorage.getItem(draftKey())
     pending = saved ? JSON.parse(saved) : null
   }
@@ -65,12 +66,13 @@
     recovery = ''
     await api.setupClaim(code, deviceLabel())
     phone()?.paired()
-    code = ''; await check(); await hive.refresh()
+    code = ''; hive.completeOwnerSetup(); await check(); await hive.refresh()
     message = 'Server claimed and this device connected. Add a provider connection, then create an agent.'
   }
   async function connect() {
     await api.setupPairOwner(deviceLabel())
     phone()?.paired()
+    hive.completeOwnerSetup()
     await hive.refresh()
     message = 'This owner device is connected.'
   }
@@ -137,7 +139,7 @@
 </script>
 
 <svelte:window onblur={() => { recovery = ''; recoveryInput = ''; apiKey = '' }} />
-<section>
+<section id="server-setup">
   <h2>Your server and agents</h2>
   {#if !web}<p class="small muted">Hive connects to a server you operate. Install the Hive server package first, then save its HTTPS address above.</p>{/if}
   <details><summary>Server setup guide</summary><pre style="white-space:pre-wrap;font:inherit;line-height:1.6">{selfHostGuide}</pre></details>
