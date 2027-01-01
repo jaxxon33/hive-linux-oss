@@ -181,7 +181,7 @@ object HivePush {
     val body = JSONObject()
       .put("token", fcmToken)
       .put("environment", "fcm")
-      .put("deviceName", "Hive 2 (${Build.MODEL})")
+      .put("deviceName", "Hive (${Build.MODEL})")
     prefs(context).edit().putBoolean(PREF_KNOWN, true).apply()
     val status = post(context, "/api/push/register", body)
     if (status in 200..299) registered = key

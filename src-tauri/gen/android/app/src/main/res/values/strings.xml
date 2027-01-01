@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">"Hive 2"</string>
-    <string name="main_activity_title">"Hive 2"</string>
-    <string name="needs_you_widget">"Needs you"</string>
-    <string name="needs_you_widget_about">"Threads waiting for you, with the most urgent one."</string>
+    <string name="app_name">Hive</string>
+    <string name="main_activity_title">Hive</string>
+    <string name="needs_you_widget">Needs you</string>
+    <string name="needs_you_widget_about">Threads waiting for you, with the most urgent one.</string>
 </resources>

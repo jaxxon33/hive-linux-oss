@@ -7,6 +7,7 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="ic_launcher_background">#FF1E1E2E</color>
     <!-- The widget; the same palette as src/app.css. -->
     <color name="widget_background">#FFFFFFFF</color>
     <color name="widget_text">#FF1E1E2E</color>

@@ -27,7 +27,7 @@ it('reports each step of one send under one id', () => {
 
 it('explains the notification state', () => {
   vi.stubGlobal('__hivePhone', { notifications: () => '{"on":true,"allowed":false}' })
-  expect(notificationText(notificationState()!)).toMatch(/^Blocked by Android/)
+  expect(notificationText(notificationState()!)).toMatch(/^Blocked by Android.*for Hive\.$/)
   expect(notificationText({ on: false, allowed: true })).toMatch(/^Off/)
   expect(notificationText({ on: true, allowed: true })).toMatch(/^Allowed/)
 })
