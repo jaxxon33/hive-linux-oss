@@ -95,6 +95,11 @@ sending, threads, mentions, pairing, and what happens when the network drops or
 access ends. Add words from a check's name to run only that one, or `1/2` and
 `2/2` to split the run.
 
+`node tests/e2e/check-browser-cleanup.mjs` checks that Chrome and its driver
+process group exit after success, failure, Ctrl+C, SIGTERM and a frozen driver. It needs
+matching Chrome and ChromeDriver binaries (`CHROMIUM_BINARY` and
+`CHROMEDRIVER_BINARY`) and a free local port 19595.
+
 ## Android
 
 The same app builds for Android phones (Tauri 2 Android target, app id

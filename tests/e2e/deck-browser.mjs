@@ -1,16 +1,10 @@
 // Real Svelte UI with an IPC fixture: Home Next opens one card, skip writes
 // nothing, snooze uses the same triage call and Undo toast, and the end
 // line counts what is still needs-you.
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
-const children = []
-const run = (cmd, args) => {
-  const p = spawn(cmd, args, { stdio: 'ignore' })
-  children.push(p)
-  return p
-}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const channel = '11111111-1111-4111-8111-111111111111'
 const ask = 'a'.repeat(64)
@@ -21,16 +15,7 @@ let sid
 const driver = 'http://127.0.0.1:19545'
 const shots = process.env.SHOTS ?? '/tmp/deck-shots'
 
-async function wd(method, path, body) {
-  const r = await fetch(driver + path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  const v = await r.json()
-  if (v.value?.error) throw Error(v.value.message)
-  return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args })
 async function until(script) {
   for (let n = 0; n < 80; n++) {
@@ -153,6 +138,5 @@ try {
   await shot('07-after-undo')
   console.log('PASS deck', shots)
 } finally {
-  if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {})
-  for (const child of children) child.kill()
+  await cleanup()
 }
