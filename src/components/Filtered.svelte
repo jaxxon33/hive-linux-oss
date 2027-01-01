@@ -16,7 +16,7 @@
   <div class="scroll" style="display:grid;gap:12px;align-content:start">
     {#if threads.length === 0}<div class="muted">No matching threads.</div>{/if}
     {#each threads as t (t.rootId)}
-      <button class="card link" onclick={() => hive.openThread(t)}>
+      <button class="card link" onclick={() => hive.go({ name: 'thread', rootId: t.rootId })}>
         <b style="color:var(--cyan)">{channelTitle(t)}</b>
         <span>{t.title ?? t.rootSnippet}</span>
         <span class="small muted">{relative(t.lastAt, hive.now)}</span>
