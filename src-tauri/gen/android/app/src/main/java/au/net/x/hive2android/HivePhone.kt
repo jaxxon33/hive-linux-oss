@@ -4,15 +4,19 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import android.webkit.JavascriptInterface
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import org.json.JSONObject
 import java.io.File
 
@@ -58,6 +62,15 @@ class HivePhone(private val activity: Activity) {
   /** The inbox the page just loaded; empty when it no longer has one. */
   @JavascriptInterface
   fun needsYou(json: String) = NeedsYouWidget.save(context, NeedsYou.parse(json))
+
+  // ---- status and navigation bars ----
+
+  /** The page's appearance, which can differ from the phone's. Kept for the next start. */
+  @JavascriptInterface
+  fun setDark(dark: Boolean) = onScreen {
+    prefs(activity).edit().putBoolean(PREF_DARK, dark).apply()
+    paintBars(activity)
+  }
 
   // ---- text and photos ----
 
@@ -129,7 +142,20 @@ class HivePhone(private val activity: Activity) {
     }
   }
 
-  private companion object {
-    const val TAG = "HivePhone"
+  companion object {
+    private const val TAG = "HivePhone"
+    private const val PREF_DARK = "dark"
+    private fun prefs(context: Context) = context.getSharedPreferences("hive-phone", Context.MODE_PRIVATE)
+
+    /** MainActivity keeps the page clear of Android's bars; paint what shows behind them like the page. Dark until the page says otherwise, as in theme.svelte.ts. */
+    fun paintBars(activity: Activity) {
+      val dark = prefs(activity).getBoolean(PREF_DARK, true)
+      // --bg in src/app.css
+      activity.findViewById<View>(android.R.id.content).setBackgroundColor(if (dark) 0xFF1E1E2E.toInt() else Color.WHITE)
+      WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+      }
+    }
   }
 }

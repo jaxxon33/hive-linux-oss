@@ -44,6 +44,7 @@ class MainActivity : TauriActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
     }
+    HivePhone.paintBars(this)
     setUpNotifications()
     // Reopening Hive from Recents repeats the old intent, which must not start another thread.
     val old = savedInstanceState != null || (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
