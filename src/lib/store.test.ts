@@ -46,6 +46,9 @@ beforeEach(() => {
   vi.stubGlobal('document', { hidden: false })
   hive.server = 'https://hive.example'
   hive.payload = null
+  hive.inboxSavedAt = null
+  hive.path = []
+  hive.deck = null
   hive.error = null
   hive.refused = false
   hive.device = null
@@ -179,5 +182,38 @@ describe('access the server has taken away', () => {
     await hive.refresh()
     expect(hive.device?.paired).toBe(true)
     expect(hive.payload?.revision).toBe(1)
+  })
+})
+
+describe('opening the review deck', () => {
+  it('opens into loading when the inbox has not arrived yet', () => {
+    hive.payload = null
+    hive.openDeck()
+    expect(hive.route).toEqual({ name: 'deck' })
+    expect(hive.deck).toBeNull()
+  })
+
+  it('opens into an empty queue (All clear) when nothing needs you', () => {
+    hive.payload = inbox(1)
+    hive.openDeck()
+    expect(hive.route).toEqual({ name: 'deck' })
+    expect(hive.deck).toEqual({ rootIds: [], index: 0 })
+  })
+
+  it('does not duplicate the deck route when already on deck', () => {
+    hive.payload = inbox(1)
+    hive.openDeck()
+    hive.openDeck()
+    expect(hive.path).toEqual([{ name: 'deck' }])
+  })
+
+  it('clears the deck queue when forgetting a saved inbox', () => {
+    hive.payload = inbox(1)
+    hive.inboxSavedAt = Date.now()
+    hive.openDeck()
+    expect(hive.deck).not.toBeNull()
+    hive.forgetSavedInbox()
+    expect(hive.payload).toBeNull()
+    expect(hive.deck).toBeNull()
   })
 })

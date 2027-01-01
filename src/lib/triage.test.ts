@@ -9,9 +9,12 @@ import {
   deckResolve,
   deckDrop,
   deckPlace,
+  deckReadOnlyBanner,
+  deckReadOnlyError,
   deckEndLabel,
   sortChannels,
   threadBadge,
+  threadReadOnlyBanner,
   threadStatusLine,
   threadsIn,
   localInputValue,
@@ -252,5 +255,46 @@ describe('deck queue', () => {
     expect(deckPlace(q, live, project)).toEqual({ kind: 'end', end: { kind: 'all-clear' } })
     expect(deckEndLabel({ kind: 'all-clear' })).toBe('All clear')
     expect(deckPlace(deckQueue(threads, home), live, home)).toEqual({ kind: 'card', rootId: 'other' })
+  })
+})
+
+describe('read-only banners', () => {
+  it('distinguishes offline saved inbox, view-only paired device, and unpaired device on Deck', () => {
+    expect(deckReadOnlyBanner({ inboxSavedAt: 123, device: { paired: true, scope: 'view' } })).toBe(
+      'Connect to the server to settle and snooze.',
+    )
+    expect(deckReadOnlyBanner({ inboxSavedAt: null, device: { paired: true, scope: 'view' } })).toBe(
+      'This device is view-only.',
+    )
+    expect(deckReadOnlyBanner({ inboxSavedAt: null, device: { paired: false } })).toBe(
+      'Connect this device in Settings (pair it, or save your signing identity) to snooze.',
+    )
+    expect(deckReadOnlyBanner({ inboxSavedAt: null, device: null })).toBe(
+      'Connect this device in Settings (pair it, or save your signing identity) to snooze.',
+    )
+  })
+
+  it('distinguishes offline saved inbox, view-only paired device, and unpaired device for Deck snooze error', () => {
+    expect(deckReadOnlyError({ inboxSavedAt: 123, device: { paired: true, scope: 'triage' } })).toBe(
+      'Connect to the server to make changes.',
+    )
+    expect(deckReadOnlyError({ inboxSavedAt: null, device: { paired: true, scope: 'view' } })).toBe(
+      'This device is view-only.',
+    )
+    expect(deckReadOnlyError({ inboxSavedAt: null, device: { paired: false } })).toBe(
+      'Connect this device in Settings to snooze.',
+    )
+  })
+
+  it('distinguishes offline saved inbox, view-only paired device, and unpaired device on Thread', () => {
+    expect(threadReadOnlyBanner({ inboxSavedAt: 123, device: { paired: true, scope: 'view' } })).toBe(
+      'Settle and snooze return when the server answers.',
+    )
+    expect(threadReadOnlyBanner({ inboxSavedAt: null, device: { paired: true, scope: 'view' } })).toBe(
+      'This device is view-only.',
+    )
+    expect(threadReadOnlyBanner({ inboxSavedAt: null, device: { paired: false } })).toBe(
+      'Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.',
+    )
   })
 })

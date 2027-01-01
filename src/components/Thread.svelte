@@ -20,7 +20,7 @@
   import { bindConnection } from '../lib/connection'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
-  import { SNOOZE_PRESETS, canWake, channelTitle, localInputValue, snoozeTimeSuggestion, snoozeUntilIso, threadStatusLine } from '../lib/triage'
+  import { SNOOZE_PRESETS, canWake, channelTitle, localInputValue, snoozeTimeSuggestion, snoozeUntilIso, threadReadOnlyBanner, threadStatusLine } from '../lib/triage'
   import type { Member, ThreadEvent, ThreadRead, TriageThread } from '../lib/types'
   import { isOwner, itemKey, latestReply, threadItemsFromRead, type ProgressCard as ProgressCardData } from '../lib/progress'
   import { approvalReply, type ApprovalDecision } from '../lib/approvals'
@@ -36,6 +36,7 @@
   let { rootId }: { rootId: string } = $props()
 
   const thread = $derived(hive.threadById(rootId))
+  const readOnlyBanner = $derived(threadReadOnlyBanner({ inboxSavedAt: hive.inboxSavedAt, device: hive.device }))
 
   let reactions = $state<ReactionSnapshot>({items:[],truncated:false})
   let reactionError = $state<string|null>(null)
@@ -669,9 +670,7 @@
           </div>
         {/if}
         {#if !hive.canTriage}
-          <div class="small muted">
-            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
-          </div>
+          <div class="small muted" data-testid="thread-readonly">{readOnlyBanner}</div>
         {:else}
           <div class="buttons relative">
             {#if thread.status !== 'settled'}
@@ -729,9 +728,7 @@
       <div class="actions">
         <div class="muted small">This thread is no longer in the hive (settled).</div>
         {#if !hive.canTriage}
-          <div class="small muted">
-            {#if hive.inboxSavedAt !== null}Settle and snooze return when the server answers.{:else}Connect this device in Settings (pair it, or save your signing identity) to settle and snooze.{/if}
-          </div>
+          <div class="small muted" data-testid="thread-readonly">{readOnlyBanner}</div>
         {:else}
           <div class="buttons">
             <button class="btn" data-testid="wake" onclick={doWake} disabled={busy}>Wake</button>
