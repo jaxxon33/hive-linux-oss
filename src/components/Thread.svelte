@@ -652,7 +652,7 @@
         {/if}
 
         {#if thread.proposal && !thread.proposal.stale}
-          <div class="small muted">Fizz suggests {thread.proposal.verdict}: {thread.proposal.reason}</div>
+          <div class="small muted">Suggested {thread.proposal.verdict}: {thread.proposal.reason}</div>
           {#if thread.proposal.verdict === 'settle' && thread.proposal.blocked}
             <div class="small muted">Not offered: an agent is still waiting on your answer.</div>
           {:else if thread.proposal.verdict === 'settle' && thread.status !== 'settled'}
