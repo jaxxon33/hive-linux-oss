@@ -1,13 +1,13 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import HostedAgents from './HostedAgents.svelte'
   import QuotaChips from './QuotaChips.svelte'
-  import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type PairingStart, type Pending } from '../lib/api'
+  import { api as serverApi, errorMessage, type ServerReview, type PairedDevice, type Pending } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { bindConnection } from '../lib/connection'
   import { android, web } from '../lib/platform'
-  import { deviceLabel, waitForApproval } from '../lib/pairing'
+  import { deviceLabel } from '../lib/pairing'
   import { notificationState, notificationText, phone } from '../lib/phone'
   const openedConnection = hive.connectionEpoch
   const api = bindConnection(serverApi, () => !hive.switching && openedConnection === hive.connectionEpoch)
@@ -57,9 +57,6 @@
   }
 
   // ---- this device's pairing ----
-  let pairing = $state<PairingStart | null>(null)
-  let pairingError = $state<string | null>(null)
-  let pairingRun = 0
   let pairCode = $state<HTMLElement>()
 
   const pairedText = $derived(
@@ -75,38 +72,18 @@
   )
 
   async function beginPairing() {
-    pairingError = null
-    pairing = null
-    const run = ++pairingRun
-    try {
-      const start = await api.pairingStart(deviceLabel())
-      if (run !== pairingRun) return
-      pairing = start
-      await tick()
-      pairCode?.scrollIntoView({ block: 'center' })
-      const answer = await waitForApproval(() => api.pairingPoll(start.deviceCode), () => run !== pairingRun)
-      if (answer === 'stopped') return
-      pairing = null
-      if (answer === 'expired') pairingError = 'The code expired. Try again.'
-      else {
-        phone()?.paired()
-        await hive.refresh()
-      }
-    } catch (e) {
-      if (run !== pairingRun) return
-      pairing = null
-      pairingError = errorMessage(e)
-    }
+    if (!(await hive.beginPairing(deviceLabel()))) return
+    await tick()
+    pairCode?.scrollIntoView({ block: 'center' })
   }
 
   async function disconnect() {
-    await api.unpairLocal().catch((e) => (pairingError = errorMessage(e)))
+    hive.cancelPairing()
+    await api.unpairLocal().catch((e) => (hive.pairingError = errorMessage(e)))
     trace.clear()
     hive.forgetSavedInbox()
     await hive.refresh()
   }
-
-  onDestroy(() => pairingRun++)
 
   const formatted = (code: string) => (code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code)
 
@@ -141,6 +118,7 @@
     signingErr = false
     try {
       hive.signing = await api.signingSave('')
+      hive.cancelPairing()
       signingMsg = 'Signed in on this browser for 30 days.'
       await hive.refresh()
       await hive.refreshTelemetry()
@@ -274,17 +252,17 @@
     <div class="muted">{pairedText}</div>
     {#if hive.device?.paired}
       <div class="row"><button class="btn" onclick={disconnect}>Disconnect from Buzz on this device</button></div>
-    {:else if !pairing}
-      <div class="row"><button class="btn" onclick={beginPairing}>Connect to Buzz</button></div>
+    {:else if !hive.pairing}
+      <div class="row"><button class="btn" disabled={hive.pairingStarting} onclick={beginPairing}>Connect to Buzz</button></div>
     {/if}
-    {#if pairing}
+    {#if hive.pairing && !hive.device?.paired}
       <div class="card">
         <div class="muted">Enter this code under Paired devices on an approved device to grant access.</div>
-        <div class="pair-code" bind:this={pairCode}>{formatted(pairing.userCode)}</div>
+        <div class="pair-code" bind:this={pairCode}>{formatted(hive.pairing.userCode)}</div>
         <div class="muted small">Waiting for approval…</div>
       </div>
     {/if}
-    {#if pairingError}<div class="error">{pairingError}</div>{/if}
+    {#if hive.pairingError}<div class="error">{hive.pairingError}</div>{/if}
   </section>
 {/snippet}
 

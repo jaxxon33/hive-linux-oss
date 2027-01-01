@@ -12,9 +12,9 @@ export function deviceLabel(): string {
   return `Hive in ${browser?.[1] ?? 'a browser'}`
 }
 
-const EVERY = 3000
+export const PAIRING_POLL_MS = 3000
 /** The server answers "expired" itself after 10 minutes. This only ends the wait for a code it has forgotten. */
-const LIMIT = 11 * 60_000
+export const PAIRING_LIMIT_MS = 11 * 60_000
 /** Worth asking again: the phone lost its connection for a moment, or the server is restarting. */
 const PASSING = new Set(['network', 'http', 'setup_http'])
 
@@ -25,9 +25,9 @@ export async function waitForApproval(
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => number = Date.now,
 ): Promise<'approved' | 'expired' | 'stopped'> {
-  const deadline = now() + LIMIT
+  const deadline = now() + PAIRING_LIMIT_MS
   for (;;) {
-    await sleep(EVERY)
+    await sleep(PAIRING_POLL_MS)
     if (stopped()) return 'stopped'
     try {
       const { status } = await poll()
