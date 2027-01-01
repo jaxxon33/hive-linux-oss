@@ -1,6 +1,6 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { api as serverApi, errorMessage, ApiError } from '../lib/api'
   import { hive } from '../lib/store.svelte'
   import { feedback } from '../lib/feedback.svelte'
@@ -56,6 +56,8 @@
   let members = $state<Member[]>([])
   let loaded = $state(false)
   let error = $state<string | null>(null)
+  /** What `error` said when the recipients could not be read. */
+  let membersError: string | null = null
   let errorKind = $state<string | null>(null)
   let busy = $state(false)
   let pending = $state(false)
@@ -126,12 +128,34 @@
     } catch {
       /* start empty */
     }
+    await loadMembers()
+    if (shared && pending) error = 'The message below is still waiting to be sent. Send it first, then share again.'
+    else if (shared) {
+      text = withShared(text, shared)
+      scheduleSave()
+    }
+    firstRead = true
+    if (dictate && !pending && !closed) void speak()
+  })
+
+  /** The first read of who can be messaged has finished, well or not. */
+  let firstRead = $state(false)
+  let membersLoading = false
+  /** Who can be messaged. Offline this fails, and is tried again with each new inbox. */
+  async function loadMembers() {
+    if (loaded || membersLoading) return
+    membersLoading = true
     try {
       // You don't message yourself: the owner is not a recipient tile.
       members = sortRecipients((await api.members(channelId)).filter((m) => m.role !== 'owner'), recipientCounts(hive.agentTiles?.uses))
+      if (error === membersError) error = null
+      membersError = null
       loaded = true
     } catch (e) {
-      error = errorMessage(e)
+      error = membersError = errorMessage(e)
+      return
+    } finally {
+      membersLoading = false
     }
     if (!pending) {
       if (initialRecipient && !recipients.includes(initialRecipient) && memberKeys.has(initialRecipient)) {
@@ -143,14 +167,11 @@
       if (isDm && recipients.length === 0) {
         recipients = members.map((m) => m.pubkey)
       }
-      if (shared) {
-        text = withShared(text, shared)
-        scheduleSave()
-      }
-    } else if (shared) {
-      error = 'The message below is still waiting to be sent. Send it first, then share again.'
     }
-    if (dictate && !pending && !closed) void speak()
+  }
+  $effect(() => {
+    void hive.payload
+    if (firstRead && hive.error === null) untrack(() => void loadMembers())
   })
 
   // Closing the dialog clears the props, and the last words typed still need saving then.
