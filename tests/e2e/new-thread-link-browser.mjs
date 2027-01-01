@@ -1,26 +1,19 @@
 // A hive2://new-thread link (Android) opens the composer with the agent tagged.
 // Real Svelte UI, with a public-data IPC fixture. Nothing is signed or sent.
 // Needs `npm run build`, chromedriver and Chromium (CHROMEDRIVER_BINARY, CHROMIUM_BINARY).
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-const children = []
-const run = (cmd, args) => children.push(spawn(cmd, args, { stdio: 'ignore' }))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const general = '11111111-1111-4111-8111-111111111111'
 const alpha = 'a1'.repeat(32), beta = 'b2'.repeat(32)
 const driver = 'http://127.0.0.1:19575', page = 'http://127.0.0.1:19576'
 const profile = mkdtempSync(join(tmpdir(), 'hive-link-chrome-'))
 let sid
-async function wd(method, path, body) {
-  const r = await fetch(driver + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const v = await r.json()
-  if (v.value?.error) throw Error(v.value.message)
-  return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec = (script) => wd('POST', `/session/${sid}/execute/sync`, { script, args: [] })
 async function until(script) {
   for (let n = 0; n < 50; n++) { if (await exec(`return ${script}`)) return; await wait(100) }
@@ -84,8 +77,7 @@ try {
   assert.equal(await exec(`return !!document.querySelector('[data-testid=composer-text]')`), false)
   console.log('new-thread link: all checks passed')
 } finally {
-  if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {})
-  for (const c of children) c.kill()
+  await cleanup()
   await wait(200)
   rmSync(profile, { recursive: true, force: true })
 }

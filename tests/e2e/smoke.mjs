@@ -3,7 +3,7 @@
 // stored in a real Secret Service (gnome-keyring in a private D-Bus session).
 //
 // Run with tests/e2e/run.sh. Writes screenshots to $E2E_SHOTS (default docs/screenshots).
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,16 +23,12 @@ function check(name, ok, detail = '') {
 }
 
 // ---- processes ----
-const children = []
 function start(cmd, args, opts = {}) {
   const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts })
-  children.push(p)
   p.stdout.on('data', (d) => process.env.E2E_VERBOSE && process.stdout.write(`[${cmd}] ${d}`))
   p.stderr.on('data', (d) => process.env.E2E_VERBOSE && process.stderr.write(`[${cmd}] ${d}`))
   return p
 }
-const cleanup = () => children.forEach((c) => { try { c.kill('SIGTERM') } catch {} })
-process.on('exit', cleanup)
 
 async function startMock() {
   const p = start('node', ['tests/mock-hive-api/server.mjs'])
@@ -46,12 +42,7 @@ async function startMock() {
 // ---- tiny W3C WebDriver client ----
 const DRIVER = 'http://127.0.0.1:4444'
 let sid = ''
-async function wd(method, path, body) {
-  const res = await fetch(`${DRIVER}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const json = await res.json()
-  if (json.value?.error) throw new Error(`${json.value.error}: ${json.value.message}`)
-  return json.value
-}
+const { start: spawn, wd, cleanup } = webDriver(DRIVER)
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 const find = async (css) => (await wd('POST', `/session/${sid}/element`, { using: 'css selector', value: css }))[ELEMENT]
 const findAll = async (css) => (await wd('POST', `/session/${sid}/elements`, { using: 'css selector', value: css })).map((e) => e[ELEMENT])
@@ -354,8 +345,6 @@ async function main() {
   await clickText('[role=alertdialog] button', 'Remove signing identity')
   await waitText('Signing identity removed')
   check('signing identity can be removed', (await exec('return document.querySelector("[data-testid=signing-status]").innerText')).includes('No signing identity'))
-
-  await wd('DELETE', `/session/${sid}`)
 }
 
 try {
@@ -363,8 +352,9 @@ try {
 } catch (e) {
   check('smoke test ran to completion', false, e.stack ?? String(e))
   try { await shot('failure') } catch {}
+} finally {
+  await cleanup()
 }
-cleanup()
 const passed = results.filter((r) => r.ok).length
 console.log(`\n${passed}/${results.length} checks passed`)
-process.exit(failures ? 1 : 0)
+process.exit(failures ? 1 : process.exitCode ?? 0)

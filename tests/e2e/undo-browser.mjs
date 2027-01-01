@@ -1,20 +1,15 @@
 // Real Svelte UI with an IPC fixture: Settle shows an Undo toast that reverses
 // it, and a settle suggestion is not offered while an agent waits on the owner.
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-const children=[]
-const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore'});children.push(p);return p}
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const root='1'.repeat(64), asking='2'.repeat(64), channel='11111111-1111-4111-8111-111111111111'
 const other='6'.repeat(64)
 const choice='3'.repeat(64), ordinary='4'.repeat(64), multi='5'.repeat(64), owner='c'.repeat(64), agent='a'.repeat(64)
 let sid
 const driver='http://127.0.0.1:19535'
-async function wd(method,path,body) {
- const r=await fetch(driver+path,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined})
- const v=await r.json();if(v.value?.error)throw Error(v.value.message);return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec=(script,args=[])=>wd('POST',`/session/${sid}/execute/sync`,{script,args})
 async function until(script) {for(let n=0;n<80;n++){if(await exec(script))return;await wait(200)}throw Error(script+'\n'+await exec('return [...document.querySelectorAll("[data-testid]")].map(e=>e.dataset.testid).join(" ")+" | "+document.body.innerText.slice(0,500)'))}
 const shots=process.env.SHOTS ?? '/tmp/undo-shots'
@@ -170,6 +165,5 @@ try {
  }
  console.log('PASS: quick replies, normal Settle and Undo, newer project tap during Settle, Undo during Snooze')
 } finally {
- if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
- for(const child of children)child.kill()
+ await cleanup()
 }

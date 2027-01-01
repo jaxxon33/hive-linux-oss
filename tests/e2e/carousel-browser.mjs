@@ -1,17 +1,12 @@
 // The project carousel in a real browser, with a public-data IPC fixture. No signing or keychain.
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const SHOTS = process.env.HIVE_SHOTS ?? '/tmp/hive-carousel-shots'
-const children = []
-const run = (cmd, args) => { const p = spawn(cmd, args, { stdio: 'ignore' }); children.push(p); return p }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const driver = 'http://127.0.0.1:19535', page = 'http://127.0.0.1:19536'
 let sid
-async function wd(method, path, body) {
-  const r = await fetch(driver + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const v = await r.json(); if (v.value?.error) throw Error(v.value.message); return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args })
 const cdp = (cmd, params) => wd('POST', `/session/${sid}/goog/cdp/execute`, { cmd, params })
 async function until(script, why = script) { for (let n = 0; n < 60; n++) { if (await exec(script)) return; await wait(100) } throw Error('Timed out: ' + why) }
@@ -384,6 +379,5 @@ try {
   assert.ok(await exec('return /Nothing open/.test(document.querySelector(".carousel").textContent)&&!!document.querySelector("[data-testid=all-projects]")'))
   console.log(`PASS: ${perPage} columns on desktop; paging, keyboard, swipe, tabs; place kept per project; reorder and close; All projects; short screens. Shots in ${SHOTS}`)
 } finally {
-  if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {})
-  for (const child of children) child.kill()
+  await cleanup()
 }

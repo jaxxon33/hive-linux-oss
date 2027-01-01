@@ -1,20 +1,15 @@
 // The full-size image viewer in a real browser: buttons, keys, Ctrl+scroll (trackpad pinch),
 // scrolling and dragging when zoomed, double-click, and two-finger pinch and double-tap on a
 // touch screen. Public-data IPC fixture; no signing or keychain.
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const SHOTS = process.env.HIVE_SHOTS ?? '/tmp/hive-image-zoom-shots'
-const children = []
-const run = (cmd, args) => { const p = spawn(cmd, args, { stdio: 'ignore' }); children.push(p); return p }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const driver = 'http://127.0.0.1:19565', page = 'http://127.0.0.1:19566'
 const root = '3'.repeat(64), channel = '33333333-3333-4333-8333-333333333333', sha = 'ab'.repeat(32)
 let sid
-async function wd(method, path, body) {
-  const r = await fetch(driver + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const v = await r.json(); if (v.value?.error) throw Error(v.value.message); return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args })
 const cdp = (cmd, params) => wd('POST', `/session/${sid}/goog/cdp/execute`, { cmd, params })
 async function until(script, why = script) { for (let n = 0; n < 80; n++) { if (await exec(script)) return; await wait(100) } throw Error('Timed out: ' + why) }
@@ -142,6 +137,5 @@ try {
   await shot('phone-fitted')
   console.log(`PASS: image zoom — buttons, keys, Ctrl+scroll about the pointer, scroll/drag clamped, double-click, phone pinch/drag/double-tap. Shots in ${SHOTS}`)
 } finally {
-  if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {})
-  for (const child of children) child.kill()
+  await cleanup()
 }

@@ -2,20 +2,13 @@
 // Run from the repository root after npm run build; needs Chromium/chromedriver.
 // SHOTS=<dir> also saves pictures of each step.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { writeFileSync } from 'node:fs'
-const children = []
 let sid
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const driver = 'http://127.0.0.1:19575'
 const app = 'http://127.0.0.1:19576'
-function start(command, args) { const child = spawn(command, args, { stdio: 'ignore' }); children.push(child) }
-async function wd(method, path, body) {
-  const response = await fetch(driver + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const result = await response.json()
-  if (result.value?.error) throw Error(result.value.message)
-  return result.value
-}
+const { start, closeSession, wd, cleanup } = webDriver(driver)
 const js = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args })
 async function until(script) {
   for (let attempt = 0; attempt < 80; attempt++) { if (await js(script)) return; await sleep(100) }
@@ -68,7 +61,7 @@ window.__TAURI_INTERNALS__={transformCallback:()=>0,invoke:async(cmd,args)=>{
 `
 const lastCall = () => js('return window.calls[window.calls.length-1]')
 async function run(size, name) {
-  const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'chrome', 'goog:chromeOptions': { binary: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', `--window-size=${size}`, `--user-data-dir=/tmp/hive-displays-${name}-${process.pid}`] } } } })
+  const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'chrome', 'goog:chromeOptions': { binary: process.env.CHROMIUM || process.env.CHROMIUM_BINARY || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', `--window-size=${size}`, `--user-data-dir=/tmp/hive-displays-${name}-${process.pid}`] } } } })
   sid = session.sessionId
   await wd('POST', `/session/${sid}/goog/cdp/execute`, { cmd: 'Page.addScriptToEvaluateOnNewDocument', params: { source: fixture } })
   await wd('POST', `/session/${sid}/url`, { url: app })
@@ -137,14 +130,14 @@ async function run(size, name) {
   await js('window.access=404')
   await until("return !document.body.innerText.includes('Lounge TV')")
   console.log(`PASS ${name}: a device that is not allowed is told how`)
-  await wd('DELETE', `/session/${sid}`)
+  await closeSession()
 }
 try {
-  start('chromedriver', ['--port=19575', '--allowed-ips=127.0.0.1'])
+  start(process.env.CHROMEDRIVER_BINARY ?? 'chromedriver', ['--port=19575', '--allowed-ips=127.0.0.1'])
   start('python3', ['-m', 'http.server', '19576', '--bind', '127.0.0.1', '--directory', 'dist'])
   for (let n = 0; n < 50; n++) { try { if ((await fetch(driver + '/status')).ok) break } catch {} await sleep(100) }
   await run('1256,900', 'wide')
   await run('500,900', 'narrow')
 } finally {
-  for (const child of children) child.kill()
+  await cleanup()
 }

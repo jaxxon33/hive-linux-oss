@@ -1,18 +1,13 @@
 // Real Svelte UI, with a public-data IPC fixture. No signing/keychain operations.
-import { spawn } from 'node:child_process'
+import { webDriver } from './webdriver.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-const children=[]
-const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore'});children.push(p);return p}
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const root='1'.repeat(64), other='2'.repeat(64), channel='11111111-1111-4111-8111-111111111111'
 const alpha='0d3bf16295d06910bf3f5fb85967f532f3ab3cc2d0b698d5c7e41ba4ea5ee874',beta='78c8d5f08b79affd2b49c12a4b0062983475eb46c5296f62e338d74ff1fe4f7f'
 let sid
 const driver='http://127.0.0.1:19525'
-async function wd(method,path,body) {
- const r=await fetch(driver+path,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined})
- const v=await r.json();if(v.value?.error)throw Error(v.value.message);return v.value
-}
+const { start: run, wd, cleanup } = webDriver(driver)
 const exec=(script,args=[])=>wd('POST',`/session/${sid}/execute/sync`,{script,args})
 async function until(script) {for(let n=0;n<80;n++){if(await exec(script))return;await wait(200)}throw Error(script)}
 try {
@@ -139,6 +134,5 @@ try {
  assert.equal(await exec('return getComputedStyle(document.querySelector(".working-bars rect")).animationName'),'none')
  console.log('PASS: project/thread indicators; phone border pulses with badge; exact agent; unrelated agent idle; removal clears them; Reduce Motion static; new thread arrives from notification; activity changes avoid full triage reads')
 } finally {
- if(sid)await wd('DELETE',`/session/${sid}`).catch(()=>{})
- for(const child of children)child.kill()
+ await cleanup()
 }

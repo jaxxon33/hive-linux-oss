@@ -1,18 +1,11 @@
 // Actual compiled Svelte UI with public-data IPC fixtures. No signing/keyring calls.
 // Run from the repository root after npm run build; needs Chromium/chromedriver.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-const children = []
+import { webDriver } from './webdriver.mjs'
 let sid
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const driver = 'http://127.0.0.1:19535'
-function start(command, args) { const child = spawn(command, args, { stdio: 'ignore' }); children.push(child) }
-async function wd(method, path, body) {
-  const response = await fetch(driver + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  const result = await response.json()
-  if (result.value?.error) throw Error(result.value.message)
-  return result.value
-}
+const { start, wd, cleanup } = webDriver(driver)
 const js = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args })
 async function until(script) {
   for (let attempt = 0; attempt < 120; attempt++) { if (await js(script)) return; await sleep(100) }
@@ -66,10 +59,10 @@ async function open() {
 }
 async function text() { return js('return document.body.innerText') }
 try {
-  start('chromedriver', ['--port=19535', '--allowed-ips=127.0.0.1'])
+  start(process.env.CHROMEDRIVER_BINARY ?? 'chromedriver', ['--port=19535', '--allowed-ips=127.0.0.1'])
   start('python3', ['-m', 'http.server', '19536', '--bind', '127.0.0.1', '--directory', 'dist'])
   for (let n = 0; n < 50; n++) { try { if ((await fetch(driver + '/status')).ok) break } catch {} await sleep(100) }
-  const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'chrome', 'goog:chromeOptions': { binary: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1256,900', `--user-data-dir=/tmp/hive-desktop-regression-${process.pid}`] } } } })
+  const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'chrome', 'goog:chromeOptions': { binary: process.env.CHROMIUM || process.env.CHROMIUM_BINARY || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--window-size=1256,900', `--user-data-dir=/tmp/hive-desktop-regression-${process.pid}`] } } } })
   sid = session.sessionId
   await wd('POST', `/session/${sid}/goog/cdp/execute`, { cmd: 'Page.addScriptToEvaluateOnNewDocument', params: { source: fixture } })
 
@@ -133,6 +126,5 @@ try {
   assert.equal(await js('return document.querySelector("[data-testid=desktop-stop]").disabled'), false)
   console.log('PASS status failure shown without disabling Stop')
 } finally {
-  if (sid) await wd('DELETE', `/session/${sid}`).catch(() => {})
-  for (const child of children) child.kill()
+  await cleanup()
 }
