@@ -124,9 +124,14 @@ try {
   await shot('02-after-skip')
   // A failed save leaves this card and shows the error.
   await exec('window.failNext=true; document.querySelector("[data-testid=deck-snooze]").click()')
-  await until('return [...document.querySelectorAll("[role=menuitem]")].some(b => b.textContent==="1 hour")')
+  await until('return !!document.querySelector("[data-testid=deck-snooze-menu].snooze-menu") && [...document.querySelectorAll("[role=menuitem]")].some(b => b.textContent==="1 hour")')
   await shot('03-snooze-choices')
-  // A tap on the card closes the choices and stays on this card.
+  // Cancel closes the choices and stays on this card.
+  await exec('document.querySelector("[data-testid=snooze-cancel]").click()')
+  await until('return !document.querySelector("[data-testid=deck-snooze-menu]") && document.body.innerText.includes("Something else")')
+  // A tap on the card also closes the choices and stays on this card.
+  await exec('document.querySelector("[data-testid=deck-snooze]").click()')
+  await until('return !!document.querySelector("[data-testid=deck-snooze-menu].snooze-menu")')
   await exec('document.querySelector("[data-testid=deck-card]").click()')
   await until('return ![...document.querySelectorAll("[role=menuitem]")].some(b => b.textContent==="1 hour") && document.body.innerText.includes("Something else") && !document.body.innerText.includes("The full thread.")')
   await exec('document.querySelector("[data-testid=deck-snooze]").click()')
