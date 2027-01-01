@@ -474,15 +474,23 @@ class Hive {
 
   // A response started before Undo may still describe the settled or snoozed state.
   private undoRevision = 0
+  // Reads can overlap (the minute timer, a change, a send). One that was asked
+  // for before the newest answer on screen is out of date, whatever it says.
+  private readsStarted = 0
+  private readShown = 0
 
   async refresh() {
     if (!this.server || this.switching) return
     const epoch = this.connectionEpoch
     const revision = this.undoRevision
+    const read = ++this.readsStarted
+    const superseded = () =>
+      epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision || read < this.readShown
     try {
       const device = await api.deviceStatus().catch(() => null)
       const payload = await api.triage()
-      if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
+      if (superseded()) return
+      this.readShown = read
       if (this.device?.paired && device?.paired === false) trace.clear()
       this.device = device
       this.payload = payload
@@ -494,7 +502,7 @@ class Hive {
       phone()?.needsYou(needsYouSnapshot(payload, Date.now()))
       void this.keepInbox(epoch, payload)
     } catch (e) {
-      if (epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision) return
+      if (superseded()) return
       this.error = errorMessage(e)
       // Offline keeps the saved inbox; refused credentials or a lost pairing drop it.
       if (e instanceof ApiError && e.kind === 'auth_rejected') {
