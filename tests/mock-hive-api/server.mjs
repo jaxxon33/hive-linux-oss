@@ -9,7 +9,9 @@
 // HIVE_MOCK_REQUIRE_AUTH=1 refuses reads without a session or a paired device.
 //
 // Test controls (no auth): GET /__test/state, POST /__test/lose-next-receipt,
-// POST /__test/reset.
+// POST /__test/reset, POST /__test/offline {on} (drops every connection until
+// turned off), POST /__test/agent-says {content, rootId?, mentionsOwner?,
+// reportKind?} and POST /__test/expire-sessions.
 import http from 'node:http'
 import https from 'node:https'
 import { readFileSync } from 'node:fs'
@@ -94,6 +96,9 @@ function fixtures() {
     deviceTokens: new Map(),
     pairings: new Map(),
     loseNextReceipt: false,
+    offline: false,
+    watching: 0,
+    held: new Set(),
     revision: 1,
   }
   // The long thread: tall messages so reading needs scrolling; one has a screenshot.
@@ -119,6 +124,40 @@ const json = (res, status, body, headers = {}) => {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)
   res.writeHead(status, { 'content-type': typeof body === 'string' || Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json', ...headers })
   res.end(data)
+}
+/** What `/api/changes` watches: threads, projects and settle/snooze. */
+const dataCursor = () => sha256hex(JSON.stringify([S.revision, S.channels, S.threads]))
+
+/** Hold the request until something changes, like hive-api (which waits 25 s). */
+async function changes(req, res, cursor) {
+  const held = Date.now() + 25_000
+  const state = S
+  state.watching++
+  state.held.add(req.socket)
+  while (dataCursor() === cursor && Date.now() < held && !req.socket.destroyed) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  state.watching--
+  state.held.delete(req.socket)
+  if (req.socket.destroyed) return
+  const now = dataCursor()
+  return json(res, 200, { cursor: now, dataCursor: now, working: { generatedAt: new Date().toISOString(), entries: [] } })
+}
+
+/** An agent posts: a reply in `rootId`, or a new thread in the first project. */
+function agentSays({ content, rootId, mentionsOwner = false, reportKind = null }) {
+  const at = new Date().toISOString()
+  const event = { id: sha256hex(Buffer.from(at + content + Math.random())), pubkey: AGENT_A, label: 'Alpha Bee', createdAt: at, content, mentionsOwner }
+  let thread = S.threads.find((t) => t.rootId === rootId)
+  if (!thread) {
+    const { channelId, channelName } = S.channels[0]
+    thread = { rootId: event.id, channelId, channelName, channelType: 'stream', rootAt: at, rootSnippet: content, status: 'in_flight', count: 0 }
+    S.threads.push(thread)
+  }
+  (S.events[thread.rootId] ??= []).push(event)
+  Object.assign(thread, { lastId: event.id, lastAt: at, lastLabel: event.label, lastSnippet: content, count: thread.count + 1 })
+  if (mentionsOwner) Object.assign(thread, { status: 'needs_you', reportKind })
+  return { eventId: event.id, rootId: thread.rootId }
 }
 const readBody = (req) => new Promise((resolve) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => resolve(Buffer.concat(c))) })
 
@@ -179,9 +218,18 @@ async function handle(req, res) {
   const rec = (extra = {}) => S.log.push({ method: req.method, path: req.url, auth: (req.headers.authorization ?? '').split(' ')[0] || null, ...extra })
 
   // ---- test controls ----
-  if (path === '/__test/state') return json(res, 200, { relayEvents: S.relayEvents, log: S.log, channels: S.channels.map((c) => c.channelId), members: S.members, threads: S.threads.map((t) => ({ rootId: t.rootId, status: t.status })) , devices: S.devices, tokens: [...S.deviceTokens.keys()].length, ownerNsec: OWNER_NSEC })
+  if (path === '/__test/state') return json(res, 200, { relayEvents: S.relayEvents, log: S.log, channels: S.channels.map((c) => c.channelId), members: S.members, threads: S.threads.map((t) => ({ rootId: t.rootId, status: t.status })) , devices: S.devices, tokens: [...S.deviceTokens.keys()].length, watching: S.watching, ownerNsec: OWNER_NSEC })
   if (path === '/__test/lose-next-receipt' && req.method === 'POST') { S.loseNextReceipt = true; return json(res, 200, { ok: true }) }
   if (path === '/__test/reset' && req.method === 'POST') { S = fixtures(); return json(res, 200, { ok: true }) }
+
+  if (path === '/__test/offline' && req.method === 'POST') {
+    S.offline = JSON.parse(body.toString()).on === true
+    if (S.offline) for (const socket of S.held) socket.destroy()
+    return json(res, 200, { ok: true })
+  }
+  if (path === '/__test/agent-says' && req.method === 'POST') return json(res, 200, agentSays(JSON.parse(body.toString())))
+  if (path === '/__test/expire-sessions' && req.method === 'POST') { S.sessions.clear(); return json(res, 200, { ok: true }) }
+  if (S.offline) return req.socket.destroy()
 
   // ---- the browser build ----
   if (WEB_DIR && path === '/hive') { res.writeHead(307, { location: '/hive/' + url.search }); return res.end() }
@@ -228,6 +276,7 @@ async function handle(req, res) {
   if (req.method === 'GET') {
     rec()
     if (path === '/api/triage') return json(res, 200, payload())
+    if (path === '/api/changes') return changes(req, res, url.searchParams.get('cursor'))
     if (path === '/api/triage/thread') {
       const events = S.events[url.searchParams.get('root')] ?? []
       return json(res, 200, { ownerPubkey: OWNER, events, total: events.length, truncated: false })
@@ -330,7 +379,7 @@ async function handle(req, res) {
         if (!p) return json(res, 200, { status: 'expired' })
         if (!p.approved) return json(res, 200, { status: 'pending' })
         const token = 'tok-' + sha256hex(Buffer.from(b.deviceCode)).slice(0, 16)
-        S.deviceTokens.set(token, { scope: p.scope, label: p.label })
+        S.deviceTokens.set(token, { id: p.id, scope: p.scope, label: p.label })
         return json(res, 200, { status: 'approved', token, scope: p.scope, label: p.label })
       }
     }
@@ -341,12 +390,13 @@ async function handle(req, res) {
       const b = JSON.parse(body.toString())
       if (b.action === 'approve') {
         const p = S.pendingPair[b.userCode]; if (!p) return json(res, 404, { error: 'No such pairing code.' })
-        for (const pr of S.pairings.values()) if (pr.userCode === b.userCode) { pr.approved = true; pr.scope = b.scope }
-        S.devices.push({ id: 'dev-' + (S.devices.length + 1), label: p.label, scope: b.scope, createdAt: new Date().toISOString() })
+        const id = 'dev-' + (S.devices.length + 1)
+        for (const pr of S.pairings.values()) if (pr.userCode === b.userCode) { pr.approved = true; pr.scope = b.scope; pr.id = id }
+        S.devices.push({ id, label: p.label, scope: b.scope, createdAt: new Date().toISOString() })
         delete S.pendingPair[b.userCode]
         return json(res, 200, { approved: true, label: p.label })
       }
-      if (b.action === 'revoke') { const before = S.devices.length; S.devices = S.devices.filter((d) => d.id !== b.id); return json(res, 200, { revoked: S.devices.length < before }) }
+      if (b.action === 'revoke') { const before = S.devices.length; S.devices = S.devices.filter((d) => d.id !== b.id); for (const [token, d] of S.deviceTokens) if (d.id === b.id) S.deviceTokens.delete(token); return json(res, 200, { revoked: S.devices.length < before }) }
     }
 
     // ---- relay ----

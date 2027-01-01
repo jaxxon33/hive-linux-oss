@@ -170,11 +170,12 @@
         now: () => ({ deeper: hive.path.length > 0 || !!hive.modal, rootId: hive.screenRoot }),
       })
     : null
-  // Signed out on the web: the sign-in is in Settings. Once, so Back still works.
+  // Signed out on the web: the sign-in is in Settings. Once each time, so Back still works.
   let sentToSignIn = false
   $effect(() => {
     if (!web || !ready) return
     syncHistory?.()
+    if (!hive.refused && hive.payload) sentToSignIn = false
     if (hive.refused && !sentToSignIn) {
       sentToSignIn = true
       if (hive.route.name !== 'settings') hive.go({ name: 'settings' })

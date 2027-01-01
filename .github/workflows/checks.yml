@@ -35,6 +35,10 @@ jobs:
           CHROMIUM_BINARY: /usr/bin/google-chrome
           E2E_SHOTS: ${{ runner.temp }}/hive-web
         run: npm run build:web && node tests/e2e/web-browser.mjs
+      - name: Check messages, threads, pairing and reconnecting in Chrome
+        env:
+          CHROMIUM_BINARY: /usr/bin/google-chrome
+        run: node tests/e2e/critical-browser.mjs
       - name: Check and test Rust
         working-directory: src-tauri
         run: |

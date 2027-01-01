@@ -90,6 +90,11 @@ there: `src/lib/web/web.test.ts` fails until it has one.
 the mock server, with hive-api's content policy and real signatures
 (`CHROMIUM_BINARY` picks the browser).
 
+`node tests/e2e/critical-browser.mjs` uses the same page and mock server to check
+sending, threads, mentions, pairing, and what happens when the network drops or
+access ends. Add words from a check's name to run only that one, or `1/2` and
+`2/2` to split the run.
+
 ## Android
 
 The same app builds for Android phones (Tauri 2 Android target, app id
