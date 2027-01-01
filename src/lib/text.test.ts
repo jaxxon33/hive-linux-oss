@@ -223,8 +223,28 @@ describe('inlineSegments hive2 thread links', () => {
   })
 
   it('leaves non-thread or invalid hive2 links as plain text', () => {
-    const s = inlineSegments(`hive2://home hive2://thread/short hive2://thread/${id}/more hive2://thread/${id}0`)
+    const s = inlineSegments(
+      `hive2://home hive2://thread/short hive2://thread/${id}/more hive2://thread/${id}// hive2://thread/${id}0 hive2://thread/${id}xyz hive2://thread/${id}-extra [bad](hive2://thread/${id}xyz) [bad](hive2://thread/${id}/more)`,
+    )
     expect(s.some((seg) => seg.type === 'link')).toBe(false)
+  })
+
+  it('linkifies parenthesized, trailing-slash, query, and question-mark-terminated hive2 links cleanly', () => {
+    expect(inlineSegments(`Did you see hive2://thread/${id}?`)).toEqual([
+      { type: 'text', text: 'Did you see ' },
+      { type: 'link', text: `hive2://thread/${id}`, href: `hive2://thread/${id}` },
+      { type: 'text', text: '?' },
+    ])
+    expect(inlineSegments(`(hive2://thread/${id})`)).toEqual([
+      { type: 'text', text: '(' },
+      { type: 'link', text: `hive2://thread/${id}`, href: `hive2://thread/${id}` },
+      { type: 'text', text: ')' },
+    ])
+    expect(inlineSegments(`Check hive2://thread/${id}/?from=chat.`)).toEqual([
+      { type: 'text', text: 'Check ' },
+      { type: 'link', text: `hive2://thread/${id}/?from=chat`, href: `hive2://thread/${id}/?from=chat` },
+      { type: 'text', text: '.' },
+    ])
   })
 })
 

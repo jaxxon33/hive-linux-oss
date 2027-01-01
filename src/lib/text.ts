@@ -9,7 +9,7 @@ export type Segment =
   | { type: 'link'; text: string; href: string }
   | { type: 'mention'; text: string; name: string }
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|hive2:\/\/thread\/[0-9a-fA-F]{64}(?:\/?(?:[?#][^\s)]*)?)?)\))|((?:https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|hive2:\/\/thread\/[0-9a-fA-F]{64}(?![0-9a-fA-F]|\/[^\s<>().,;:!?'?#])(?:\/?(?:[?#][^\s<>()]*[^\s<>().,;:!?'"])?)?))|(\*[^*\n]+\*)/gi
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((?:https?:\/\/[^\s)]+|hive2:\/\/thread\/[0-9a-fA-F]{64}(?:\/?(?:[?#][^\s)]*)?)?)\))|((?:https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|hive2:\/\/thread\/[0-9a-fA-F]{64}(?:\/(?=[?#\s<>()[\].,;:!?'"]|$)|(?=[?#\s<>()[\].,;:!?'"]|$))(?:[?#][^\s<>()]*[^\s<>().,;:!?'"])?))|(\*[^*\n]+\*)/gi
 
 const THREAD_WEB_HOST = 'x.net.au'
 const THREAD_WEB_PATH = '/hive/thread/'
