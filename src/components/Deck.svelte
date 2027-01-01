@@ -43,6 +43,13 @@
     if (resolved.index !== current.index) hive.deck = resolved
   })
 
+  $effect(() => {
+    if (showSnooze && (!card || !hive.canTriage)) {
+      showSnooze = false
+      pickTime = false
+    }
+  })
+
   function drop(rootId: string) {
     const current = hive.deck
     if (!current) return
@@ -126,6 +133,7 @@
   async function doSnooze(preset: string) {
     if (!card || busy) return
     showSnooze = false
+    pickTime = false
     busy = true
     const current = card
     const canAdvance = hive.captureAdvance()
@@ -137,6 +145,7 @@
     const until = snoozeUntilIso(snoozeAt)
     if (!until || !card || busy) return
     showSnooze = false
+    pickTime = false
     busy = true
     const current = card
     const canAdvance = hive.captureAdvance()
@@ -227,7 +236,13 @@
   </div>
 
   {#if showSnooze}
-    <button type="button" class="snooze-dismiss" aria-label="Close snooze" onclick={dismissSnooze}></button>
+    <button
+      type="button"
+      class="snooze-dismiss"
+      aria-label="Close snooze"
+      data-testid="snooze-dismiss"
+      onclick={dismissSnooze}
+    ></button>
   {/if}
   {#if place?.kind === 'end'}
     <div class="card deck-end" data-testid="deck-end">
@@ -262,9 +277,10 @@
       <span class="small muted">{relative(card.lastAt, hive.now)}</span>
     </div>
     <div class="row deck-actions">
-      <button class="btn" data-testid="deck-skip" onclick={skip} disabled={busy || flying}>Skip</button>
+      <button type="button" class="btn" data-testid="deck-skip" onclick={skip} disabled={busy || flying}>Skip</button>
       <div class="relative">
         <button
+          type="button"
           class="btn"
           data-testid="deck-snooze"
           aria-haspopup="menu"
@@ -273,12 +289,12 @@
           disabled={busy || !hive.canTriage}
         >Snooze…</button>
         {#if showSnooze}
-          <div class="menu" role="menu" style="top:100%;left:0">
+          <div class="menu snooze-menu" role="menu" data-testid="deck-snooze-menu">
             {#each SNOOZE_PRESETS as preset}
-              <button role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
+              <button type="button" role="menuitem" onclick={() => doSnooze(preset.id)}>{preset.label}</button>
             {/each}
             {#if pickTime}
-              <div class="row" style="gap:6px;padding:6px">
+              <div class="snooze-time">
                 <!-- svelte-ignore a11y_autofocus -->
                 <input
                   type="datetime-local"
@@ -288,10 +304,14 @@
                   data-testid="snooze-time-picker"
                   autofocus
                 />
-                <button class="btn primary" onclick={doSnoozeUntil} disabled={busy || !snoozeUntilIso(snoozeAt)} data-testid="snooze-time-confirm">Snooze</button>
+                <div class="snooze-time-actions">
+                  <button type="button" class="btn" onclick={dismissSnooze} data-testid="snooze-time-cancel">Cancel</button>
+                  <button type="button" class="btn primary" onclick={doSnoozeUntil} disabled={busy || !snoozeUntilIso(snoozeAt)} data-testid="snooze-time-confirm">Snooze</button>
+                </div>
               </div>
             {:else}
-              <button role="menuitem" onclick={() => (pickTime = true)}>Set time…</button>
+              <button type="button" role="menuitem" onclick={() => (pickTime = true)}>Set time…</button>
+              <button type="button" role="menuitem" class="snooze-cancel" data-testid="snooze-cancel" onclick={dismissSnooze}>Cancel</button>
             {/if}
           </div>
         {/if}
@@ -321,13 +341,64 @@
   .snooze-dismiss {
     position: fixed;
     inset: 0;
-    z-index: 20;
+    z-index: 4;
     border: 0;
     padding: 0;
     background: transparent;
+    cursor: default;
   }
-  .deck-actions { position: relative; z-index: 21; }
   .relative { position: relative; }
+  .snooze-cancel {
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 6px 6px;
+    margin-top: 2px;
+  }
+  .snooze-time {
+    display: grid;
+    gap: 8px;
+    padding: 6px;
+  }
+  .snooze-time input {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  .snooze-time-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .snooze-time-actions .btn {
+    background: var(--border);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 14px;
+    text-align: center;
+  }
+  .snooze-time-actions .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .snooze-time-actions .btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .snooze-time-actions .btn.primary {
+    background: var(--primary);
+    color: var(--dark);
+    font-weight: 600;
+  }
+  @media (max-width: 600px) {
+    .snooze-dismiss {
+      background: rgba(17, 17, 27, 0.4);
+    }
+    .snooze-time-actions .btn {
+      padding: 10px 14px;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .deck-card.anim { transition: none; }
   }
