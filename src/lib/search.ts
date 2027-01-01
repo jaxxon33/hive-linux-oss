@@ -1,6 +1,73 @@
 import { parse } from './dates'
 import type { SearchHit } from './types'
 
+export interface SearchStateCallbacks {
+  search: (text: string) => Promise<SearchHit[]>
+  formatError: (error: unknown) => string
+  onHits: (hits: SearchHit[]) => void
+  onSearching: (searching: boolean) => void
+  onError: (error: string | null) => void
+  delayMs?: number
+}
+
+export interface SearchController {
+  schedule: (query: string) => void
+  submit: (query: string) => void
+  cancel: () => void
+}
+
+/**
+ * Coordinates debounced input searches and immediate Enter/Search-key submits
+ * while dropping late responses from superseded or cancelled queries.
+ */
+export function createSearchController(opts: SearchStateCallbacks): SearchController {
+  const delayMs = opts.delayMs ?? 250
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let requestGen = 0
+
+  async function run(text: string, gen: number) {
+    if (gen !== requestGen) return
+    try {
+      const items = await opts.search(text)
+      if (gen !== requestGen) return
+      opts.onHits(items)
+      opts.onSearching(false)
+    } catch (e) {
+      if (gen !== requestGen) return
+      opts.onError(opts.formatError(e))
+      opts.onHits([])
+      opts.onSearching(false)
+    }
+  }
+
+  function start(query: string, immediate: boolean) {
+    clearTimeout(timer)
+    const gen = ++requestGen
+    const text = query.trim()
+    opts.onHits([])
+    opts.onError(null)
+    if (text.length < 2) {
+      opts.onSearching(false)
+      return
+    }
+    opts.onSearching(true)
+    if (immediate) {
+      void run(text, gen)
+    } else {
+      timer = setTimeout(() => void run(text, gen), delayMs)
+    }
+  }
+
+  return {
+    schedule: (query) => start(query, false),
+    submit: (query) => start(query, true),
+    cancel: () => {
+      clearTimeout(timer)
+      ++requestGen
+    },
+  }
+}
+
 /** Home search groups by project. A thread search is one list. */
 export function groupSearchHits(
   hits: SearchHit[],
