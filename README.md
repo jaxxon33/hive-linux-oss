@@ -27,6 +27,9 @@ It signs and publishes events directly to the Block Buzz relay. Use
 
 ## Develop
 
+You need Node 22 or newer, Rust 1.85 or newer (CI uses Node 24 and Rust 1.98.0)
+and the system packages listed below.
+
 ```sh
 npm ci
 npm run typecheck && npm test                       # frontend gates
@@ -45,7 +48,8 @@ ones an older server may not send.
 
 System packages (Debian/Ubuntu names): `libwebkit2gtk-4.1-dev libgtk-3-dev
 libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libsecret-1-dev
-libdbus-1-dev libssl-dev build-essential`. On Arch: `webkit2gtk-4.1 gtk3
+libdbus-1-dev libssl-dev build-essential`. To build a `.deb` or AppImage, also
+install `libayatana-appindicator3-dev patchelf`. On Arch: `webkit2gtk-4.1 gtk3
 libsecret base-devel`.
 
 Google Drive videos linked in posts play in place through GStreamer. Running the
@@ -141,6 +145,11 @@ Toolchain: JDK 17, the Android SDK with NDK and build-tools, and
 `rustup target add aarch64-linux-android`. Firebase needs
 `src-tauri/gen/android/app/google-services.json` (not in git; download
 it from your own Firebase project).
+
+Every Android build stops without that file. Register an Android app with the
+package name `au.net.x.hive2android` in your Firebase project to get it. Push
+notifications also need that project's service account on the server
+(`HIVE_FCM_SERVICE_ACCOUNT_FILE` in hive-api).
 
 ```sh
 export JAVA_HOME=~/opt/jdk-17 ANDROID_HOME=~/opt/android-sdk

@@ -15,7 +15,7 @@ Service** over D-Bus for the signing key.
 ```sh
 sudo pacman -S --needed base-devel git rust nodejs npm webkit2gtk-4.1 gtk3 libsecret
 git clone https://github.com/jaxxon33/hive-linux-oss.git
-cd hive-linux/packaging/arch
+cd hive-linux-oss/packaging/arch
 makepkg -si          # builds the working tree this PKGBUILD sits in
 ```
 
