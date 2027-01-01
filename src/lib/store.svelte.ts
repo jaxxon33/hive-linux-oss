@@ -100,13 +100,18 @@ class Hive {
         if (document.hidden) { cursor = ''; dataCursor = ''; this.workingActivity = null; continue }
         this.workingActivity = change.working
         cursor = change.cursor
-        if (change.dataCursor !== dataCursor) {
+        // An error still showing means the last read failed: read again, even
+        // when nothing has changed since.
+        if (change.dataCursor !== dataCursor || this.error !== null) {
           dataCursor = change.dataCursor
           await this.refresh()
+          if (this.error !== null) throw new Error('The inbox could not be read.')
         }
       } catch {
         if (generation !== this.activityGeneration) return
         this.workingActivity = null
+        // Start over, so the server answers at once and the inbox is read again.
+        cursor = ''; dataCursor = ''
         await new Promise(resolve => setTimeout(resolve, 5000))
       }
     }
