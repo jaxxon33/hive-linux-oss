@@ -291,8 +291,13 @@ async fn first_owner_and_agent_resume_after_lost_receipts_with_real_signatures()
     assert!(signing::keys_for_owner(&recovery, &owner).is_ok());
     drop(recovery);
     f.lock().unwrap().lose_claim = true;
-    assert!(c.setup_claim("fixture-code").await.is_err());
-    c.setup_claim("fixture-code").await.unwrap();
+    assert!(c
+        .setup_claim("fixture-code", "Fixture device")
+        .await
+        .is_err());
+    c.setup_claim("fixture-code", "Fixture device")
+        .await
+        .unwrap();
     assert_eq!(f.lock().unwrap().owner.as_deref(), Some(owner.as_str()));
     let intent = json!({"requestId":uuid::Uuid::new_v4().to_string(),"name":"Fixture","instructions":"Reply briefly","providerId":"fixture","model":"fixture-model"});
     f.lock().unwrap().lose_create = true;
@@ -331,7 +336,9 @@ async fn replacement_identity_and_redirects_never_receive_saved_credentials() {
     let c = core(&dir);
     c.connect_server(&origin).await.unwrap();
     c.setup_generate().await.unwrap();
-    c.setup_claim("fixture-code").await.unwrap();
+    c.setup_claim("fixture-code", "Fixture device")
+        .await
+        .unwrap();
     let before = f.lock().unwrap().requests.len();
     f.lock().unwrap().installation = "ef".repeat(32);
     assert_eq!(c.triage().await.unwrap_err().kind, "server_identity");
@@ -432,7 +439,9 @@ async fn an_old_unpaired_read_cannot_erase_a_newly_approved_token() {
     let c = Arc::new(core(&dir));
     c.connect_server(&origin).await.unwrap();
     c.setup_generate().await.unwrap();
-    c.setup_claim("fixture-code").await.unwrap();
+    c.setup_claim("fixture-code", "Fixture device")
+        .await
+        .unwrap();
     c.unpair_local().await.unwrap();
     f.lock().unwrap().delay_status = true;
     let reader = c.clone();
@@ -478,7 +487,9 @@ async fn replacement_requires_exact_review_and_clears_only_that_origins_access()
     let c = core(&dir);
     c.connect_server(&origin).await.unwrap();
     c.setup_generate().await.unwrap();
-    c.setup_claim("fixture-code").await.unwrap();
+    c.setup_claim("fixture-code", "Fixture device")
+        .await
+        .unwrap();
     let old = c.setup_status().await.unwrap();
     f.lock().unwrap().installation = "ef".repeat(32);
     assert!(c.trust_replacement(&origin, old).await.is_err());
@@ -506,7 +517,9 @@ async fn hosted_access_promotes_an_existing_plain_member_to_bot() {
     let c = core(&dir);
     c.connect_server(&origin).await.unwrap();
     c.setup_generate().await.unwrap();
-    c.setup_claim("fixture-code").await.unwrap();
+    c.setup_claim("fixture-code", "Fixture device")
+        .await
+        .unwrap();
     let intent = json!({"requestId":uuid::Uuid::new_v4().to_string(),"name":"Fixture","providerId":"fixture","model":"fixture"});
     c.hosted_request("POST", "agents", Some(intent))
         .await
@@ -536,7 +549,7 @@ async fn established_owner_import_and_self_pair_need_no_prior_device_token() {
     c.signing_save(zeroize::Zeroizing::new(recovery.into()))
         .await
         .unwrap();
-    c.setup_pair_owner().await.unwrap();
+    c.setup_pair_owner("Fixture device").await.unwrap();
     assert_eq!(c.device_status().await.unwrap()["paired"], true);
     assert!(c.chat_config().await.is_ok());
 }

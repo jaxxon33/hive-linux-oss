@@ -159,7 +159,7 @@ impl Core {
             .to_bech32()
             .map_err(|_| AppError::invalid_key())
     }
-    pub async fn setup_claim(&self, code: &str) -> Result<Value> {
+    pub async fn setup_claim(&self, code: &str, label: &str) -> Result<Value> {
         let server = self.server_url();
         let owner = self
             .local
@@ -215,7 +215,7 @@ impl Core {
                         .await;
                     if let Ok(response) = ready {
                         if response.status() == reqwest::StatusCode::OK {
-                            return self.setup_pair_owner().await;
+                            return self.setup_pair_owner(label).await;
                         }
                     }
                 }
@@ -224,9 +224,9 @@ impl Core {
         }
         Err(AppError::new("setup_pending", "Claim sent. Your identity is saved; reconnect this owner device when the server restarts."))
     }
-    pub async fn setup_pair_owner(&self) -> Result<Value> {
+    pub async fn setup_pair_owner(&self, label: &str) -> Result<Value> {
         self.verify_server().await?;
-        let start = self.pairing_start("Hive 2 desktop (Linux)").await?;
+        let start = self.pairing_start(label).await?;
         let code = start["userCode"]
             .as_str()
             .ok_or_else(AppError::unexpected_response)?;

@@ -1027,7 +1027,7 @@ impl Core {
             .header(reqwest::header::RANGE, range)
             .send()
             .await
-            .map_err(AppError::network)?;
+            .map_err(AppError::from)?;
         let status = response.status().as_u16();
         let text = |name: reqwest::header::HeaderName| {
             response
@@ -1041,7 +1041,7 @@ impl Core {
         // A server that ignores the range must not make us hold a whole film.
         let limit = (crate::video::CHUNK as usize) + 64 * 1024;
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(AppError::network)? {
+        while let Some(chunk) = response.chunk().await.map_err(AppError::from)? {
             if body.len() + chunk.len() > limit {
                 return Err(AppError::invalid("The video server sent too much at once."));
             }
@@ -1800,10 +1800,10 @@ impl Core {
                 .header("Content-Type", "application/json")
                 .body(body);
         }
-        let response = request.send().await.map_err(AppError::network)?;
+        let response = request.send().await.map_err(AppError::from)?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let bytes = response.bytes().await.map_err(AppError::network)?;
+        let bytes = response.bytes().await.map_err(AppError::from)?;
         Ok((status, headers, bytes.to_vec()))
     }
 

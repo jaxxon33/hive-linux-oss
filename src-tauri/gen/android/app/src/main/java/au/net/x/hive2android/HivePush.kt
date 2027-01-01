@@ -76,6 +76,9 @@ object HivePush {
     secret(context, "$ACCOUNT_DEVICE_TOKEN|$server")
       ?: if (legacyOrigin(context) == server) secret(context, ACCOUNT_DEVICE_TOKEN) else null
 
+  /** This phone is approved on the server it uses. Reads the Keystore; call off the main thread. */
+  fun isPaired(context: Context): Boolean = serverUrl(context)?.let { deviceToken(context, it) } != null
+
   /** A secret keystore_android.rs saved, decrypted with the app's Keystore key. */
   private fun secret(context: Context, account: String): String? {
     val digest = MessageDigest.getInstance("SHA-256").digest("$SERVICE\u0000$account".toByteArray())
