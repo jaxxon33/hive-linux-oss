@@ -177,13 +177,20 @@ describe('snooze Set time', () => {
     const picked = new Date(2026, 9, 20, 9, 30)
     expect(snoozeUntilIso(localInputValue(picked), now)).toBe(picked.toISOString())
   })
-  it('refuses empty, invalid and past times', () => {
+  it('clamps past and under-60-second times to now + 60s, matching iPhone', () => {
+    const now = new Date(2026, 9, 17, 16, 0).getTime()
+    const clamped = new Date(now + 60_000).toISOString()
+    expect(snoozeUntilIso('2026-10-17T15:59', now)).toBe(clamped)
+    expect(snoozeUntilIso('2026-10-17T16:00', now)).toBe(clamped)
+    expect(snoozeUntilIso('2026-10-17T16:00:30', now)).toBe(clamped)
+    expect(snoozeUntilIso('2026-10-17T16:01', now)).toBe(clamped)
+    expect(snoozeUntilIso('2026-10-17T16:02', now)).toBe(new Date(2026, 9, 17, 16, 2).toISOString())
+  })
+  it('refuses empty and invalid times', () => {
     const now = new Date(2026, 9, 17, 16, 0).getTime()
     expect(snoozeUntilIso('', now)).toBeNull()
     expect(snoozeUntilIso('later', now)).toBeNull()
-    expect(snoozeUntilIso('2026-10-17T15:59', now)).toBeNull()
-    expect(snoozeUntilIso('2026-10-17T16:01', now)).toBeNull()
-    expect(snoozeUntilIso('2026-10-17T16:02', now)).not.toBeNull()
+    expect(snoozeUntilIso('   ', now)).toBeNull()
   })
 })
 

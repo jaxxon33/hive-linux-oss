@@ -200,11 +200,12 @@ export function snoozeTimeSuggestion(now = new Date()): string {
   return localInputValue(later)
 }
 
-/** The picked local time as an ISO instant, or null unless it is more than a minute ahead. */
+/** The picked local time as an ISO instant, clamped to at least a minute ahead (matching iPhone). */
 export function snoozeUntilIso(value: string, now = Date.now()): string | null {
+  if (!value) return null
   const ms = new Date(value).getTime()
-  if (!value || Number.isNaN(ms) || ms <= now + 60_000) return null
-  return new Date(ms).toISOString()
+  if (Number.isNaN(ms)) return null
+  return new Date(Math.max(ms, now + 60_000)).toISOString()
 }
 
 /** A thread can be woken when it is snoozed or settled (including settled threads dropped from triage). */
