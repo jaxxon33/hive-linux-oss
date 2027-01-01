@@ -51,6 +51,7 @@
     const reviewed = trust; trust = null
     try {
       await serverApi.trustReplacement(reviewed.server, reviewed.current)
+      hive.rememberSetupPending(reviewed.server, reviewed.current)
       for (const key of Object.keys(localStorage)) if (key.startsWith(`hive.hosted.create|${reviewed.server}|`)) localStorage.removeItem(key)
       await hive.setServer(reviewed.server)
     } catch (e) { serverMsg = errorMessage(e); serverErr = true }
@@ -294,12 +295,27 @@
 
 <div class="screen">
   <div class="row">
-    <button class="btn" onclick={() => hive.back()} disabled={!hive.hasServer}>← Back</button>
+    <button class="btn" onclick={() => hive.back()} disabled={hive.needsSetup}>← Back</button>
     <h1 class="title">Settings</h1>
-    <button class="btn" disabled={!hive.hasServer} onclick={() => hive.modal = {kind:'restartAgents'}}>Restart an agent…</button>
+    <button class="btn" disabled={hive.needsSetup} onclick={() => hive.modal = {kind:'restartAgents'}}>Restart an agent…</button>
   </div>
   <div class="scroll">
     <div class="settings">
+      {#if hive.needsOwnerSetup}
+        <div class="card" role="status" data-testid="setup-gate-notice">
+          <div><strong>Server setup required</strong></div>
+          <div class="small muted">
+            {web
+              ? 'This server has not been claimed yet. Claim it from a Hive app on a computer or phone first.'
+              : 'This server has not been claimed yet. Finish first-owner setup below before opening Hive.'}
+          </div>
+          {#if !web}
+            <div class="row">
+              <button class="btn primary" onclick={() => document.getElementById('server-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Go to server setup</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
       <!-- On the web, sign-in comes first: nothing else works without it. -->
       {#if web}
         {@render webSignIn()}

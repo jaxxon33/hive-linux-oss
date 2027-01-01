@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const server = vi.hoisted(() => ({
   triage: vi.fn(), changes: vi.fn(), deviceStatus: vi.fn(), signingStatus: vi.fn(),
+  getServer: vi.fn(), setServer: vi.fn(), setupStatus: vi.fn(),
 }))
 
 vi.mock('./api', async (original) => {
@@ -43,13 +44,20 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k),
   })
-  vi.stubGlobal('document', { hidden: false })
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn() })
   hive.server = 'https://hive.example'
+  hive.needsOwnerSetup = false
+  hive.switching = false
+  hive.path = []
+  hive.modal = null
   hive.payload = null
   hive.error = null
   hive.refused = false
   hive.device = null
   hive.signing = { saved: false, pubkey: null }
+  server.getServer.mockResolvedValue('https://hive.example')
+  server.setServer.mockImplementation((url: string) => Promise.resolve(url))
+  server.setupStatus.mockResolvedValue({ claimed: true })
   server.deviceStatus.mockResolvedValue({ paired: true, scope: 'triage', label: 'Phone' })
   server.signingStatus.mockResolvedValue({ saved: false, pubkey: null })
   server.triage.mockResolvedValue(inbox(1))
@@ -179,5 +187,129 @@ describe('access the server has taken away', () => {
     await hive.refresh()
     expect(hive.device?.paired).toBe(true)
     expect(hive.payload?.revision).toBe(1)
+  })
+})
+
+describe('unclaimed-server setup gate', () => {
+  it('locks navigation to Settings and skips inbox polling when saving an unclaimed server', async () => {
+    server.setupStatus.mockResolvedValue({ claimed: false })
+    await hive.setServer('https://unclaimed.example')
+
+    expect(hive.needsOwnerSetup).toBe(true)
+    expect(hive.needsSetup).toBe(true)
+    expect(hive.route).toEqual({ name: 'settings' })
+    expect(localStorage.getItem('hive.setup.pending.https://unclaimed.example')).toBe('1')
+    expect(server.triage).not.toHaveBeenCalled()
+    expect(server.changes).not.toHaveBeenCalled()
+
+    hive.back()
+    expect(hive.route).toEqual({ name: 'settings' })
+    hive.go({ name: 'projects' })
+    expect(hive.route).toEqual({ name: 'settings' })
+    hive.openThread({ rootId: '1'.repeat(64) })
+    expect(hive.route).toEqual({ name: 'settings' })
+    hive.goHome()
+    expect(hive.route).toEqual({ name: 'settings' })
+  })
+
+  it('unlocks navigation and starts polling once owner setup completes', async () => {
+    server.setupStatus.mockResolvedValue({ claimed: false })
+    await hive.setServer('https://unclaimed.example')
+    expect(hive.needsOwnerSetup).toBe(true)
+
+    hive.completeOwnerSetup()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(hive.needsOwnerSetup).toBe(false)
+    expect(hive.needsSetup).toBe(false)
+    expect(localStorage.getItem('hive.setup.pending.https://unclaimed.example')).toBeNull()
+    expect(server.triage).toHaveBeenCalled()
+
+    hive.back()
+    expect(hive.route).toEqual({ name: 'home' })
+  })
+
+  it('restores a persisted setup gate on init without hitting triage', async () => {
+    localStorage.setItem('hive.setup.pending.https://unclaimed.example', '1')
+    server.getServer.mockResolvedValue('https://unclaimed.example')
+    server.setupStatus.mockResolvedValue({ claimed: false })
+
+    await hive.init()
+    expect(hive.needsOwnerSetup).toBe(true)
+    expect(hive.needsSetup).toBe(true)
+    expect(server.triage).not.toHaveBeenCalled()
+    expect(server.changes).not.toHaveBeenCalled()
+  })
+
+  it('engages the gate if a server reports unclaimed after init without a persisted flag', async () => {
+    server.getServer.mockResolvedValue('https://unclaimed.example')
+    server.setupStatus.mockResolvedValue({ claimed: false })
+
+    await hive.init()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(hive.needsOwnerSetup).toBe(true)
+    expect(hive.route).toEqual({ name: 'settings' })
+    expect(hive.payload).toBeNull()
+    expect(localStorage.getItem('hive.setup.pending.https://unclaimed.example')).toBe('1')
+  })
+
+  it('does not gate legacy servers without /api/setup/status and keeps prior state on failed switch', async () => {
+    server.setupStatus.mockRejectedValue(new ApiError('setup_http', 'Could not check server setup (HTTP 404).'))
+    await hive.setServer('https://legacy.example')
+    expect(hive.needsOwnerSetup).toBe(false)
+    expect(hive.needsSetup).toBe(false)
+
+    server.setupStatus.mockResolvedValue({ claimed: false })
+    await hive.setServer('https://unclaimed.example')
+    expect(hive.needsOwnerSetup).toBe(true)
+
+    server.setServer.mockRejectedValueOnce(new ApiError('invalid', 'Use only the server origin.'))
+    await expect(hive.setServer('https://unclaimed.example/bad')).rejects.toThrow()
+    expect(hive.server).toBe('https://unclaimed.example')
+    expect(hive.needsOwnerSetup).toBe(true)
+
+    await hive.setServer('')
+    expect(hive.hasServer).toBe(false)
+    expect(hive.needsOwnerSetup).toBe(false)
+    expect(hive.needsSetup).toBe(true)
+  })
+
+  it('blocks openSearchHit without clearing modal or setting focusRequest while gated', async () => {
+    server.setupStatus.mockResolvedValue({ claimed: false })
+    await hive.setServer('https://unclaimed.example')
+    hive.modal = { kind: 'restartAgents' }
+    hive.focusRequest = null
+
+    hive.openSearchHit({ rootId: '1'.repeat(64), eventId: '2'.repeat(64) })
+    expect(hive.route).toEqual({ name: 'settings' })
+    expect(hive.modal).toEqual({ kind: 'restartAgents' })
+    expect(hive.focusRequest).toBeNull()
+  })
+
+  it('re-checks setup status on foreground resume and unlocks if claimed from another device', async () => {
+    const listeners: Array<() => void> = []
+    vi.stubGlobal('document', {
+      hidden: false,
+      addEventListener: (event: string, fn: () => void) => {
+        if (event === 'visibilitychange') listeners.push(fn)
+      },
+    })
+    localStorage.setItem('hive.setup.pending.https://unclaimed.example', '1')
+    server.getServer.mockResolvedValue('https://unclaimed.example')
+    server.setupStatus
+      .mockRejectedValueOnce(new ApiError('network', 'Offline'))
+      .mockResolvedValueOnce({ claimed: true })
+
+    await hive.init()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hive.needsOwnerSetup).toBe(true)
+    expect(server.triage).not.toHaveBeenCalled()
+
+    for (const fn of listeners) fn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hive.needsOwnerSetup).toBe(false)
+    expect(localStorage.getItem('hive.setup.pending.https://unclaimed.example')).toBeNull()
+    expect(server.triage).toHaveBeenCalled()
   })
 })

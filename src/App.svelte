@@ -37,12 +37,14 @@
 
   onMount(async () => {
     await hive.init()
-    // First run: no server yet, so go straight to Settings.
-    if (!hive.hasServer) hive.go({ name: 'settings' })
+    // First run or unclaimed server: stay in Settings until setup completes.
+    if (hive.needsSetup) hive.path = [{ name: 'settings' }]
     // On the web: a TV's pairing link, or a link to one thread.
     const linked = web ? linkedThread(location.hash) : null
-    if (web && new URLSearchParams(location.search).has('pair')) hive.go({ name: 'settings' })
-    else if (linked) hive.openThread({ rootId: linked })
+    if (!hive.needsSetup) {
+      if (web && new URLSearchParams(location.search).has('pair')) hive.go({ name: 'settings' })
+      else if (linked) hive.openThread({ rootId: linked })
+    }
     ready = true
     ;(window as unknown as { __hiveOpenThread?: typeof openFromNotification }).__hiveOpenThread = openFromNotification
     ;(window as unknown as { __hiveNewThread?: typeof openNewThreadLink }).__hiveNewThread = openNewThreadLink
@@ -72,7 +74,7 @@
     if (hive.threadHandlers?.dismiss()) return true
     // Closing the deck's Snooze choices keeps the card.
     if (hive.deckHandlers?.dismiss()) return true
-    if (hive.path.length > 0 && (hive.hasServer || hive.route.name !== 'settings')) {
+    if (hive.path.length > 0 && (!hive.needsSetup || hive.route.name !== 'settings')) {
       hive.back()
       return true
     }
@@ -85,6 +87,7 @@
   // MainActivity.kt calls this when a notification is tapped. Set only once
   // the app has loaded, so a cold start waits for the first triage load.
   function openFromNotification(rootId: string, channelId: string | null): boolean {
+    if (hive.needsSetup) return true
     hive.modal = null
     trace.record('notification', rootId)
     hive.openThread({ rootId, channelId: channelId ?? undefined })
@@ -96,7 +99,7 @@
   // so it asks again for a few seconds.
   function openNewThreadLink(link: string): boolean {
     const request = parseNewThreadLink(link)
-    if (!request || !hive.hasServer) return true
+    if (!request || hive.needsSetup) return true
     if (!hive.payload || hive.modalBusy) return false
     const channel = linkedChannel(request.channel, hive.channels)
     if (channel) void composeFor(channel.channelId, request.agent)
@@ -109,7 +112,7 @@
       ? await Promise.all([api.members(channelId).catch(() => []), api.agents().catch(() => [])])
       : [[], []]
     // The server changed, or a send started, while the names loaded.
-    if (epoch !== hive.connectionEpoch || hive.modalBusy) return
+    if (epoch !== hive.connectionEpoch || hive.modalBusy || hive.needsSetup) return
     hive.modal = { kind: 'composer', channelId, rootId: null, recipient: linkedMember(agent, members, agents) ?? undefined }
   }
 
@@ -123,7 +126,7 @@
   }
 
   $effect(() => {
-    if (!shared || !hive.payload || hive.inboxSavedAt !== null || hive.switching || hive.modalBusy) return
+    if (!shared || hive.needsSetup || !hive.payload || hive.inboxSavedAt !== null || hive.switching || hive.modalBusy) return
     hive.modal = { kind: 'newThread', shared }
     shared = null
   })
@@ -142,7 +145,7 @@
       e.preventDefault()
       return
     }
-    if (typing(e.target) || hive.modal) return
+    if (typing(e.target) || hive.modal || hive.needsSetup) return
     const h = hive.threadHandlers
     if (e.key === 'n') {
       if (h) h.next()
@@ -166,7 +169,7 @@
   const syncHistory = web
     ? followHistory({
         back: goBackOneLevel,
-        openThread: (rootId) => { hive.modal = null; hive.openThread({ rootId }) },
+        openThread: (rootId) => { if (hive.needsSetup) return; hive.modal = null; hive.openThread({ rootId }) },
         now: () => ({ deeper: hive.path.length > 0 || !!hive.modal, rootId: hive.screenRoot }),
       })
     : null
@@ -197,7 +200,9 @@
   {#if hive.switching}
     <div class="screen"><p>Switching servers…</p></div>
   {:else}
-  {#if route.name === 'home'}
+  {#if hive.needsSetup || route.name === 'settings'}
+    <Settings />
+  {:else if route.name === 'home'}
     <Home />
   {:else if route.name === 'quiet'}
     <Projects quietOnly />
@@ -217,8 +222,6 @@
     <Displays />
   {:else if route.name === 'deck'}
     <Deck />
-  {:else}
-    <Settings />
   {/if}
 
   {#if voice()}<VoiceReplyBanner />{/if}

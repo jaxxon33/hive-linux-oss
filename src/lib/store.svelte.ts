@@ -1,5 +1,5 @@
 import { isWorking, type WorkingActivity } from './working'
-import { api, ApiError, errorMessage, type DeviceStatus, type SigningStatus } from './api'
+import { api, ApiError, errorMessage, type DeviceStatus, type SetupStatus, type SigningStatus } from './api'
 import { desktopIdentity, nextStatus, type DesktopStatus } from './desktop'
 import { displayAccess, type DisplayAccess, type DisplayList, type TvItem } from './displays'
 import type { AgentTilesPayload, ChatConfig, Gx10Activity, ThreadEvent, TriageChannel, TriagePayload, TriageThread, UsagePayload } from './types'
@@ -16,6 +16,7 @@ import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
 import { needsYouSnapshot, phone } from './phone'
+import { isSetupGated, readSetupPending, setupPendingFromStatus, writeSetupPending } from './setup-gate'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -67,8 +68,12 @@ export interface ThreadHandlers {
   dismiss(): boolean
 }
 
+const setupStorage = () => (typeof localStorage === 'undefined' ? null : localStorage)
+
 class Hive {
   server = $state<string | null>(null)
+  /** True while the saved server has not been claimed by its first owner yet. */
+  needsOwnerSetup = $state(false)
   payload = $state<TriagePayload | null>(null)
   /** Showing the saved inbox from this time; null once a live refresh lands. */
   inboxSavedAt = $state<number | null>(null)
@@ -87,7 +92,7 @@ class Hive {
   }
   async followChanges(generation: number) {
     let cursor = '', dataCursor = ''
-    while (generation === this.activityGeneration && this.server) {
+    while (generation === this.activityGeneration && this.server && !this.needsOwnerSetup) {
       if (document.hidden) {
         this.workingActivity = null
         cursor = ''; dataCursor = ''
@@ -96,7 +101,7 @@ class Hive {
       }
       try {
         const change = await api.changes(cursor)
-        if (generation !== this.activityGeneration) return
+        if (generation !== this.activityGeneration || this.needsOwnerSetup) return
         if (document.hidden) { cursor = ''; dataCursor = ''; this.workingActivity = null; continue }
         this.workingActivity = change.working
         cursor = change.cursor
@@ -108,7 +113,7 @@ class Hive {
           if (this.error !== null) throw new Error('The inbox could not be read.')
         }
       } catch {
-        if (generation !== this.activityGeneration) return
+        if (generation !== this.activityGeneration || this.needsOwnerSetup) return
         this.workingActivity = null
         // Start over, so the server answers at once and the inbox is read again.
         cursor = ''; dataCursor = ''
@@ -190,6 +195,11 @@ class Hive {
     return !!this.server
   }
 
+  /** True until a server is configured and, when self-hosted, claimed by its first owner. */
+  get needsSetup() {
+    return isSetupGated(this.hasServer, this.needsOwnerSetup)
+  }
+
   /** Triage writes need the owner key or a triage-scope device. */
   get canTriage() {
     // Triage writes wait for a live refresh, never act on the saved inbox.
@@ -238,6 +248,7 @@ class Hive {
 
   /** Home Next: one queue, captured now. Empty when nothing needs you. */
   openDeck() {
+    if (this.needsSetup) return
     const queue = deckQueue(this.payload?.threads ?? [], { kind: 'home' })
     if (queue.rootIds.length === 0) return
     this.deck = queue
@@ -251,21 +262,29 @@ class Hive {
 
   // ---- navigation ----
   go(route: Route) {
+    if (this.needsSetup && route.name !== 'settings') return
     this.path = [...this.path, route]
   }
   back() {
+    if (this.needsSetup && this.route.name === 'settings') return
     this.path = this.path.slice(0, -1)
   }
   goHome() {
+    if (this.needsSetup) {
+      this.path = [{ name: 'settings' }]
+      return
+    }
     this.path = []
   }
   /** Replace the stack with a thread (Next/Settle walk the list, like Apple).
    *  Back then goes Home on every platform, Android included. */
   openThread(t: { rootId: string; channelId?: string }) {
+    if (this.needsSetup) return
     if (this.focusRequest?.rootId !== t.rootId) this.focusRequest = null
     this.path = [{ name: 'thread', rootId: t.rootId }]
   }
   openSearchHit(hit: { rootId: string; eventId: string }) {
+    if (this.needsSetup) return
     this.modal = null
     trace.record('search', hit.rootId)
     this.focusRequest = { rootId: hit.rootId, eventId: hit.eventId }
@@ -279,14 +298,59 @@ class Hive {
     else this.goHome()
   }
 
+  /** Record whether the active server still needs first-owner setup. */
+  applySetupStatus(server: string | null, status: Pick<SetupStatus, 'claimed'> | null | undefined) {
+    if (!server || server !== this.server) return
+    const pending = setupPendingFromStatus(status)
+    if (pending === null) return
+    const wasGated = this.needsOwnerSetup
+    this.needsOwnerSetup = pending
+    writeSetupPending(setupStorage(), server, pending)
+    if (pending) {
+      this.stop()
+      this.payload = null
+      this.inboxSavedAt = null
+      this.error = null
+      this.modal = null
+      if (this.route.name !== 'settings' || this.path.length !== 1) {
+        this.path = [{ name: 'settings' }]
+      }
+    } else if (wasGated && !this.switching) {
+      this.start()
+    }
+  }
+
+  /** Clear the unclaimed-server gate once first-owner setup or owner pairing completes. */
+  completeOwnerSetup() {
+    if (!this.server) return
+    const wasGated = this.needsOwnerSetup
+    this.needsOwnerSetup = false
+    writeSetupPending(setupStorage(), this.server, false)
+    if (wasGated && !this.switching) this.start()
+  }
+
+  /** Persist a reviewed server's setup gate before switching to it. */
+  rememberSetupPending(server: string, status: Pick<SetupStatus, 'claimed'> | null | undefined) {
+    const pending = setupPendingFromStatus(status)
+    if (pending === null) return
+    writeSetupPending(setupStorage(), server, pending)
+  }
+
+  private async syncSetupStatus(epoch: number, server: string) {
+    const status = await api.setupStatus().catch(() => null)
+    if (epoch !== this.connectionEpoch || server !== this.server) return
+    this.applySetupStatus(server, status)
+  }
+
   // ---- loading ----
   async init() {
     this.app = await api.appInfo().catch(() => null)
     this.server = await api.getServer().catch(() => '')
+    this.needsOwnerSetup = readSetupPending(setupStorage(), this.server)
     this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
     // Hidden windows make no requests and skip the clock; showing the window catches up.
     this.clock = setInterval(whileVisible(document, () => (this.now = Date.now())), 5000)
-    if (this.server) await this.restoreInbox()
+    if (this.server && !this.needsOwnerSetup) await this.restoreInbox()
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) feedback.disarmIncoming()
       else {
@@ -294,7 +358,10 @@ class Hive {
         this.caughtUp()
       }
     })
-    if (this.server) this.start()
+    if (this.server) {
+      if (!this.needsOwnerSetup) this.start()
+      void this.syncSetupStatus(this.connectionEpoch, this.server)
+    }
   }
 
   /** Show the saved inbox for this server and pairing until the first live refresh. */
@@ -353,6 +420,10 @@ class Hive {
     if (document.hidden) return
     this.now = Date.now()
     if (!this.server || this.switching) return
+    if (this.needsOwnerSetup) {
+      void this.syncSetupStatus(this.connectionEpoch, this.server)
+      return
+    }
     this.telemetryFailures = 0
     void this.refresh()
     void this.refreshTelemetry()
@@ -416,6 +487,8 @@ class Hive {
     this.error = null
     try {
       this.server = await api.setServer(url)
+      this.needsOwnerSetup = readSetupPending(setupStorage(), this.server)
+      if (this.server) await this.syncSetupStatus(this.connectionEpoch, this.server)
       // Settings remounts for the new connection; carry its result with it.
       this.connectionNotice = this.server ? 'Saved.' : 'Server address cleared.'
       this.path = [{ name: 'settings' }]
@@ -427,13 +500,13 @@ class Hive {
     } finally {
       this.signing = await api.signingStatus().catch(() => ({ saved: false, pubkey: null }))
       this.switching = false
-      if (this.server) this.start()
+      if (this.server && !this.needsOwnerSetup) this.start()
       else this.stop()
     }
   }
 
   async refreshTelemetry() {
-    if (!this.server || this.switching) return
+    if (!this.server || this.switching || this.needsOwnerSetup) return
     // Connection-scoped single-flight guard: slow links never pile up overlapping
     // polls, and a slow request from an old server can never block or cancel a new one.
     const flightToken = this.telemetryGuard.tryStart()
@@ -450,7 +523,7 @@ class Hive {
         api.gx10().catch(() => null),
         fetchVersion ? api.version().catch(() => null) : null,
       ])
-      if (epoch !== this.connectionEpoch || !this.telemetryGuard.isCurrent(flightToken) || this.switching) return
+      if (epoch !== this.connectionEpoch || !this.telemetryGuard.isCurrent(flightToken) || this.switching || this.needsOwnerSetup) return
       const anyOk = Boolean(usage || agentTiles || gx10 || backend)
       this.telemetryFailures = anyOk ? 0 : this.telemetryFailures + 1
       this.usageOn = quotas
@@ -464,7 +537,7 @@ class Hive {
       }
     } finally {
       const stillCurrent = this.telemetryGuard.finish(flightToken)
-      if (stillCurrent && epoch === this.connectionEpoch && this.server && !this.switching) {
+      if (stillCurrent && epoch === this.connectionEpoch && this.server && !this.switching && !this.needsOwnerSetup) {
         this.scheduleTelemetry()
       }
     }
@@ -489,12 +562,12 @@ class Hive {
   private readShown = 0
 
   async refresh() {
-    if (!this.server || this.switching) return
+    if (!this.server || this.switching || this.needsOwnerSetup) return
     const epoch = this.connectionEpoch
     const revision = this.undoRevision
     const read = ++this.readsStarted
     const superseded = () =>
-      epoch !== this.connectionEpoch || this.switching || revision !== this.undoRevision || read < this.readShown
+      epoch !== this.connectionEpoch || this.switching || this.needsOwnerSetup || revision !== this.undoRevision || read < this.readShown
     let device: DeviceStatus | null = null
     try {
       device = await api.deviceStatus().catch(() => null)
