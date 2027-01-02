@@ -57,6 +57,24 @@ export class HeldOrder {
   }
 }
 
+/** Wait before holding home's order so a reload on return can put the newest first (matches hive-apple). */
+export const HOLD_GRACE_MS = 2000
+
+/**
+ * Start or cancel the hold grace period when home becomes active.
+ * Always starts unheld (`false`), waits `delayMs` while `inUse` stays true, then holds (`true`).
+ */
+export function scheduleHoldGrace(
+  inUse: boolean,
+  setSteady: (steady: boolean) => void,
+  delayMs = HOLD_GRACE_MS,
+): (() => void) | undefined {
+  setSteady(false)
+  if (!inUse) return undefined
+  const timer = setTimeout(() => setSteady(true), delayMs)
+  return () => clearTimeout(timer)
+}
+
 /** A tap this soon after the cards moved was aimed at what was there before. */
 export const MOVED_MS = 500
 
