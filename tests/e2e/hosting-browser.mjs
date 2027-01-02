@@ -1,4 +1,5 @@
 // Real built Svelte UI; public synthetic IPC, no signing keys or live job writes.
+import { preview } from 'vite'
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const profile = mkdtempSync(join(tmpdir(), 'hive-hosting-browser-'))
 const chrome = spawn(process.env.CHROMIUM_BINARY ?? '/usr/bin/chromium', ['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-pipe',`--user-data-dir=${profile}`], {stdio:['ignore','ignore','ignore','pipe','pipe']})
-const vite = spawn('node',['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','19588'],{stdio:'ignore'})
+let vite
 let seq = 0, buffer = '', session
 const waiting = new Map()
 chrome.stdio[4].on('data', bytes => {
@@ -42,6 +43,7 @@ async function clickText(text) {
 }
 async function shot(name){mkdirSync('docs/screenshots',{recursive:true});const s=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});writeFileSync('docs/screenshots/'+name+'.png',Buffer.from(s.data,'base64'))}
 try {
+  vite = await preview({ preview: { host: '127.0.0.1', port: 0 } })
   await cdp('Browser.getVersion',{},null)
   const target=await cdp('Target.createTarget',{url:'about:blank'},null)
   session=(await cdp('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId
@@ -103,7 +105,7 @@ try {
       }
     }};`
   await cdp('Page.addScriptToEvaluateOnNewDocument',{source})
-  await cdp('Page.navigate',{url:'http://127.0.0.1:19588'})
+  await cdp('Page.navigate',{url: vite.resolvedUrls.local[0]})
   await until(`!!document.querySelector('[data-testid="server-url"]')`)
   async function input(selector,value,event='input') {
     await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw Error('Missing input');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}))})()`)
@@ -119,8 +121,9 @@ try {
   assert.equal(await evaluate(`window.__hiveOpenThread('${'1'.repeat(64)}',null)`),true)
   assert.equal(await evaluate(`!!document.querySelector('[data-testid="setup-gate-notice"]')`),true)
   assert.equal(await evaluate(`localStorage.getItem('hive.setup.pending.https://hive.fixture.example')`),'1')
+  await evaluate('fixture.beforeReload = true')
   await cdp('Page.reload')
-  await until(`document.body.innerText.includes('Ready for its first owner')`)
+  await until(`window.fixture && !fixture.beforeReload && document.body?.innerText.includes('Ready for its first owner')`)
   assert.equal(await evaluate(`!!document.querySelector('[data-testid="setup-gate-notice"]')`),true)
   assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← Back').disabled`),true)
   await clickText('Create my signing identity')
@@ -245,7 +248,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('[data-testid="server-url"]').value`),'')
   console.log('PASS: fresh setup, hidden recovery, claim failure/retry, provider consent/create-only, saved agent retry, bot access, stop/start rejected switch, conflicting retry discard and reviewed trust reset (synthetic IPC)')
 } finally {
-  chrome.kill(); vite.kill();
+  chrome.kill(); await vite?.close()
   for(const p of waiting.values())p.reject(new Error('Test closed'))
   await delay(500); rmSync(profile,{recursive:true,force:true})
 }
