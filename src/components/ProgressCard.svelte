@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { PROGRESS_LABEL, latestReply, progressTone, type ProgressCard } from '../lib/progress'
+  import { PROGRESS_LABEL, latestReply, normalizeProgressState, progressTone, type ProgressCard } from '../lib/progress'
   import type { ApprovalDecision } from '../lib/approvals'
   import { proposalProblem, proposalSummary } from '../lib/routineProposal'
   import { toneFill, toneInk } from '../lib/tone'
@@ -27,7 +27,8 @@
   } = $props()
 
   let showEarlier = $state(false)
-  const tone = $derived(progressTone(card.state))
+  const cardState = $derived(normalizeProgressState(card.state))
+  const tone = $derived(progressTone(cardState))
   const earlier = $derived(card.replies.slice(0, -1).reverse())
   const approval = $derived(card.approval ?? null)
   const action = $derived(approval?.action ?? null)
@@ -51,6 +52,11 @@
   let showNote = $state(false)
   let note = $state('')
 
+  function cancelDeny() {
+    showNote = false
+    note = ''
+  }
+
   async function decide(next: ApprovalDecision) {
     if (!ondecide || busy) return
     busy = true
@@ -68,9 +74,9 @@
 
 <section class="progress" style="--progress:{toneFill(tone)}" data-testid="progress-{latestReply(card).id}">
   <header>
-    <span class="state" style="color:{toneInk(tone)}">{PROGRESS_LABEL[card.state]}</span>
+    <span class="state" style="color:{toneInk(tone)}">{PROGRESS_LABEL[cardState]}</span>
     {#if earlier.length}
-      <button class="link small" onclick={() => (showEarlier = !showEarlier)}>
+      <button type="button" class="link small" onclick={() => (showEarlier = !showEarlier)}>
         {showEarlier ? 'Hide earlier' : `${earlier.length} earlier ${earlier.length === 1 ? 'update' : 'updates'}`}
       </button>
     {/if}
@@ -91,11 +97,8 @@
         {#if problem}<div class="small error" data-testid="routine-problem">Hive won't create this routine: {problem}</div
           >{:else if decision === 'approved'}<div class="small muted" data-testid="routine-not-made">Approved, but no routine was made yet.</div>{/if}
         {#if askable}
-          <div class="buttons">
-            {#if !problem}<button class="btn primary" data-testid="approve" disabled={busy} onclick={() => decide('approved')}
-                >{proposal ? 'Create routine' : 'Approve'}</button
-              >{/if}
-            {#if showNote}
+          {#if showNote}
+            <form class="buttons" onsubmit={(e) => { e.preventDefault(); void decide('denied') }}>
               <input
                 class="note"
                 data-testid="deny-note"
@@ -104,12 +107,17 @@
                 bind:value={note}
                 disabled={busy}
               />
-              <button class="btn" data-testid="deny-send" disabled={busy} onclick={() => decide('denied')}>Send</button>
-              <button class="btn" disabled={busy} onclick={() => (showNote = false)}>Cancel</button>
-            {:else}
-              <button class="btn" data-testid="deny" disabled={busy} onclick={() => (showNote = true)}>Deny</button>
-            {/if}
-          </div>
+              <button type="submit" class="btn" data-testid="deny-send" disabled={busy}>Send</button>
+              <button type="button" class="btn" data-testid="deny-cancel" disabled={busy} onclick={cancelDeny}>Cancel</button>
+            </form>
+          {:else}
+            <div class="buttons">
+              {#if !problem}<button type="button" class="btn primary" data-testid="approve" disabled={busy} onclick={() => decide('approved')}
+                  >{proposal ? 'Create routine' : 'Approve'}</button
+                >{/if}
+              <button type="button" class="btn" data-testid="deny" disabled={busy} onclick={() => (showNote = true)}>Deny</button>
+            </div>
+          {/if}
         {/if}
         {#if error}<div class="small error">{error}</div>{/if}
       {/if}
@@ -132,6 +140,6 @@
   .buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .note { flex: 1; min-width: 160px; border: 1px solid color-mix(in srgb, var(--progress) 40%, transparent); border-radius: 999px; padding: 6px 12px; background: transparent; color: inherit; }
   .verdict { align-self: flex-start; border-radius: 999px; padding: 2px 10px; font-size: 0.8em; font-weight: 700; }
-  .verdict.approved { background: color-mix(in srgb, #14612a 18%, transparent); color: #14612a; }
-  .verdict.denied { background: color-mix(in srgb, #7a1c1c 14%, transparent); color: #7a1c1c; }
+  .verdict.approved { background: color-mix(in srgb, var(--green-ink) 18%, transparent); color: var(--green-ink); }
+  .verdict.denied { background: color-mix(in srgb, var(--red-ink) 16%, transparent); color: var(--red-ink); }
 </style>
