@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { cardStatus, columnsThatFit, firstShowing, HeldOrder, leadAfter, nextWithThreads, pageTarget, rangeLabel, splitOpen } from './carousel'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cardStatus, columnsThatFit, firstShowing, HeldOrder, HOLD_GRACE_MS, leadAfter, nextWithThreads, pageTarget, rangeLabel, scheduleHoldGrace, splitOpen } from './carousel'
 import type { TriageChannel, TriageThread } from './types'
 
 describe('project carousel', () => {
@@ -97,5 +97,46 @@ describe('project carousel', () => {
     expect(label({ status: 'needs_you' })).toBe('Needs you')
     expect(label({ status: 'in_flight' })).toBe('Waiting')
     expect(label({ status: 'in_flight', waiting: { since: '', due: '', overdue: true, source: 'heuristic' } })).toBe('Waiting too long')
+  })
+
+  describe('hold grace period', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('starts unheld on return to home so reloads within 2s can reorder, then holds after 2s', () => {
+      vi.useFakeTimers()
+      const order = new HeldOrder()
+      const place = (live: string[], holding: boolean) => order.place(live, (id) => id, 'projects', holding)
+      let steady = true
+
+      const cancel = scheduleHoldGrace(true, (value) => { steady = value })
+      expect(steady).toBe(false)
+      expect(place(['a', 'b'], steady)).toEqual(['a', 'b'])
+
+      // A reload arrives before HOLD_GRACE_MS: newest project moves to the front.
+      vi.advanceTimersByTime(HOLD_GRACE_MS - 1)
+      expect(steady).toBe(false)
+      expect(place(['b', 'a'], steady)).toEqual(['b', 'a'])
+
+      // Once 2s elapse, order locks in place.
+      vi.advanceTimersByTime(1)
+      expect(steady).toBe(true)
+      expect(place(['b', 'a'], steady)).toEqual(['b', 'a'])
+      expect(place(['a', 'b'], steady)).toEqual(['b', 'a'])
+      cancel?.()
+    })
+
+    it('cancels the pending hold timer when leaving home or losing focus', () => {
+      vi.useFakeTimers()
+      let steady = false
+      const cancel = scheduleHoldGrace(true, (value) => { steady = value })
+      expect(steady).toBe(false)
+      vi.advanceTimersByTime(HOLD_GRACE_MS / 2)
+      cancel?.()
+      scheduleHoldGrace(false, (value) => { steady = value })
+      vi.advanceTimersByTime(HOLD_GRACE_MS * 2)
+      expect(steady).toBe(false)
+    })
   })
 })

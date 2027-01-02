@@ -1,7 +1,7 @@
 <script lang="ts">
   import { trace } from '../lib/thread-trace'
-  import { onMount, tick, untrack } from 'svelte'
-  import { columnsThatFit, firstShowing, HeldOrder, leadAfter, MOVED_MS, nextWithThreads, pageTarget, rangeLabel } from '../lib/carousel'
+  import { onMount, tick } from 'svelte'
+  import { columnsThatFit, firstShowing, HeldOrder, leadAfter, MOVED_MS, nextWithThreads, pageTarget, rangeLabel, scheduleHoldGrace } from '../lib/carousel'
   import { agentHolds, holderLine } from '../lib/desktop'
   import { hive } from '../lib/store.svelte'
   import { channelTitle } from '../lib/triage'
@@ -16,16 +16,9 @@
   const order = new HeldOrder()
   let front = $state(!document.hidden)
   const inUse = $derived(front && !hive.modal && !!hive.payload && hive.inboxSavedAt === null)
-  let steady = $state(untrack(() => inUse))
-  $effect(() => {
-    if (!inUse) {
-      steady = false
-      return
-    }
-    // Back from another window or a sheet: let the reload put the newest first before holding.
-    const timer = setTimeout(() => (steady = true), 2000)
-    return () => clearTimeout(timer)
-  })
+  // Start unheld on mount (including returning from a thread) so the reload can sort before holding.
+  let steady = $state(false)
+  $effect(() => scheduleHoldGrace(inUse, (value) => { steady = value }))
   const channels = $derived(order.place(live, (c) => c.channelId, 'projects', steady))
   const openRoots = $derived(new Set(channels.flatMap((c) => hive.threadsIn(c.channelId).map((t) => t.rootId))))
   const threads = $derived(new Map(channels.map((c): [string, TriageThread[]] =>
