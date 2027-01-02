@@ -298,11 +298,15 @@ class Hive {
     else this.goHome()
   }
 
+  // A startup or resume check can still be in flight when Settings confirms a claim.
+  private setupRevision = 0
+
   /** Record whether the active server still needs first-owner setup. */
   applySetupStatus(server: string | null, status: Pick<SetupStatus, 'claimed'> | null | undefined) {
     if (!server || server !== this.server) return
     const pending = setupPendingFromStatus(status)
     if (pending === null) return
+    this.setupRevision++
     const wasGated = this.needsOwnerSetup
     this.needsOwnerSetup = pending
     writeSetupPending(setupStorage(), server, pending)
@@ -323,6 +327,7 @@ class Hive {
   /** Clear the unclaimed-server gate once first-owner setup or owner pairing completes. */
   completeOwnerSetup() {
     if (!this.server) return
+    this.setupRevision++
     const wasGated = this.needsOwnerSetup
     this.needsOwnerSetup = false
     writeSetupPending(setupStorage(), this.server, false)
@@ -337,8 +342,9 @@ class Hive {
   }
 
   private async syncSetupStatus(epoch: number, server: string) {
+    const revision = ++this.setupRevision
     const status = await api.setupStatus().catch(() => null)
-    if (epoch !== this.connectionEpoch || server !== this.server) return
+    if (epoch !== this.connectionEpoch || server !== this.server || revision !== this.setupRevision) return
     this.applySetupStatus(server, status)
   }
 

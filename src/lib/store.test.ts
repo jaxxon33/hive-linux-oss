@@ -287,6 +287,24 @@ describe('unclaimed-server setup gate', () => {
     expect(hive.focusRequest).toBeNull()
   })
 
+  it('ignores a delayed startup answer after this device has claimed the server', async () => {
+    const status = later<{ claimed: boolean }>()
+    server.setupStatus.mockReturnValueOnce(status.promise)
+    localStorage.setItem('hive.setup.pending.https://hive.example', '1')
+    await hive.init()
+    expect(hive.needsOwnerSetup).toBe(true)
+
+    hive.completeOwnerSetup()
+    hive.goHome()
+    status.resolve({ claimed: false })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(hive.needsOwnerSetup).toBe(false)
+    expect(hive.route.name).toBe('home')
+    expect(localStorage.getItem('hive.setup.pending.https://hive.example')).toBeNull()
+    expect(hive.payload?.revision).toBe(1)
+  })
+
   it('re-checks setup status on foreground resume and unlocks if claimed from another device', async () => {
     const listeners: Array<() => void> = []
     vi.stubGlobal('document', {
