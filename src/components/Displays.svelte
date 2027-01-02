@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, errorMessage } from '../lib/api'
-  import { cleanCode, type Display } from '../lib/displays'
+  import { allowThisDevice, cleanCode, type Display } from '../lib/displays'
   import { hive } from '../lib/store.svelte'
 
   /** Every TV: what is on it, a box to send a link, off or stop, and adding one. */
@@ -71,6 +71,11 @@
     editing = null
     return `${d.name} removed.`
   })
+
+  const allow = () => run(() => allowThisDevice(
+    () => api.deviceStatus(),
+    (id, allowed) => api.devicesSetDisplays(id, allowed),
+  ))
 </script>
 
 <div class="screen">
@@ -80,7 +85,18 @@
   </div>
   <div class="scroll list">
     {#if hive.displayAccess === 'locked'}
-      <div class="card">This device isn't allowed to use TVs yet. On a device with your signing key, open Settings, Paired devices, and turn on “Use TVs” for this one.</div>
+      <div class="card">
+        {#if hive.signing.saved}
+          <span>This device isn't allowed to use TVs yet.</span>
+          <div class="row">
+            <button class="btn primary" disabled={busy} onclick={allow} data-testid="tv-allow">Allow on this device</button>
+          </div>
+          <span class="small muted">Uses your signing key to turn on “Use TVs” for this device.</span>
+        {:else}
+          <span>This device isn't allowed to use TVs yet. On a device with your signing key, open Settings, Paired devices, and turn on “Use TVs” for this one.</span>
+        {/if}
+      </div>
+      {#if result}<div class:error={result.bad} role="status" data-testid="tv-result">{result.text}</div>{/if}
     {:else}
       {#each displays as d (d.id)}
         <div class="card tv" data-testid="display-{d.id}">
@@ -125,7 +141,7 @@
         </form>
       {/if}
 
-      {#if result}<div class:error={result.bad} role="status">{result.text}</div>{/if}
+      {#if result}<div class:error={result.bad} role="status" data-testid="tv-result">{result.text}</div>{/if}
 
       {#if hive.signing.saved}
         {#if adding || !displays.length}

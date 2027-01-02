@@ -76,3 +76,15 @@ export function cleanCode(typed: string): string | null {
   const code = typed.toUpperCase().replace(/[^A-Z0-9]/g, '')
   return code.length === 8 ? code : null
 }
+
+/** Ask the server to allow this paired device to use TVs, signed with the owner's key. */
+export async function allowThisDevice(
+  deviceStatus: () => Promise<{ id?: string | null }>,
+  setDisplays: (id: string, allowed: boolean) => Promise<void>,
+): Promise<string> {
+  const status = await deviceStatus()
+  const id = status.id?.trim()
+  if (!id) throw new Error('Connect this device in Settings first.')
+  await setDisplays(id, true)
+  return 'This device can use your TVs.'
+}
