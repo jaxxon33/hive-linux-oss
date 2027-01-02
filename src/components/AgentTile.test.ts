@@ -16,6 +16,7 @@ describe('agent activity and quota', () => {
     expect(busy).toContain('aria-label="Agent, Working, Pool: 28% used"')
     expect(busy).toContain('aria-pressed="true"')
     expect(busy).toContain('title="Pool: 28% used"')
+    expect(busy).not.toContain('data-testid="agent-quota-tooltip"')
     expect(busy).toContain('data-testid="pace-tick"')
     expect(busy.match(/<svg.*?<\/svg>/s)?.[0]).toEqual(tile(ring, false).match(/<svg.*?<\/svg>/s)?.[0])
   })

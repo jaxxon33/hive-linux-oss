@@ -1,18 +1,99 @@
 <script lang="ts">
+  /** Agent button in Composer and New Project: initial badge with quota ring, name, and working glow. */
+  import { onDestroy } from 'svelte'
   import { agentHue } from '../lib/agent-colour'
   import type { TileRing } from '../lib/agent-ring'
+  import { createLongPress, tooltipPosition, type TooltipPlacement } from '../lib/agent-tooltip'
+
   let { pubkey, title, testId, selected, working = false, disabled = false, ring = null, onclick }: {
     pubkey: string; title: string; testId: string; selected?: boolean; working?: boolean; disabled?: boolean; ring?: TileRing | null; onclick: () => void
   } = $props()
+
   const hue = $derived(agentHue(pubkey))
   const initial = $derived(title.trim().charAt(0).toUpperCase())
   const label = $derived(title + (working ? ', Working' : '') + (ring ? `, ${ring.label}` : ''))
+  const tipId = $derived(`${testId}-quota-tip`)
+
+  let buttonEl: HTMLButtonElement | undefined = $state()
+  let tipOpen = $state(false)
+  let tipPos = $state<TooltipPlacement>({ left: 0, top: 0, place: 'above', align: 'center' })
+  let lastPointerType = ''
+  const longPress = createLongPress()
+
+  function showTooltip() {
+    if (!ring?.label || !buttonEl) return
+    tipPos = tooltipPosition(buttonEl.getBoundingClientRect(), window.innerWidth, window.innerHeight)
+    tipOpen = true
+  }
+
+  function closeTooltip() {
+    tipOpen = false
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    if (!ring?.label || !e.isPrimary) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    lastPointerType = e.pointerType
+    longPress.start(e.clientX, e.clientY, showTooltip)
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (!e.isPrimary) return
+    longPress.move(e.clientX, e.clientY)
+  }
+
+  function onPointerEnd() {
+    longPress.end()
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    if (!ring?.label) return
+    if (longPress.isHolding() || tipOpen || lastPointerType === 'touch' || lastPointerType === 'pen') {
+      e.preventDefault()
+    }
+  }
+
+  function handleClick() {
+    if (longPress.consumeClick()) return
+    if (tipOpen) closeTooltip()
+    onclick()
+  }
+
+  $effect(() => {
+    if (!ring?.label) tipOpen = false
+  })
+
+  $effect(() => {
+    if (!tipOpen) return
+    const onOutside = (e: PointerEvent) => {
+      if (buttonEl && e.target instanceof Node && buttonEl.contains(e.target)) return
+      closeTooltip()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeTooltip()
+    }
+    const onScroll = () => closeTooltip()
+    window.addEventListener('pointerdown', onOutside, true)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('pointerdown', onOutside, true)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  })
+
+  onDestroy(() => {
+    longPress.cancel()
+  })
 </script>
 
-<button class="tile agent-tile" class:agent-working={working}
+<button bind:this={buttonEl} class="tile agent-tile" class:agent-working={working}
   style="--agent-fill:hsl({hue} 55% 40% / 0.16);--agent-fill-on:hsl({hue} 55% 40% / 0.45);--agent-badge:hsl({hue} 65% 42%);--agent-border:hsl({hue} 75% var(--agent-border-l) / 0.35);--agent-bright:hsl({hue} 75% var(--agent-bright-l))"
-  aria-pressed={selected} aria-label={label} title={ring?.label}
-  data-working={working ? 'true' : undefined} data-quota={ring?.kind} data-testid={testId} {disabled} {onclick}>
+  aria-pressed={selected} aria-label={label} aria-describedby={tipOpen && ring ? tipId : undefined} title={ring?.label}
+  data-working={working ? 'true' : undefined} data-quota={ring?.kind} data-testid={testId} {disabled}
+  onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerEnd} onpointercancel={onPointerEnd} onpointerleave={onPointerEnd}
+  oncontextmenu={onContextMenu} onblur={closeTooltip} onclick={handleClick}>
   <span class="badge" class:blocked={ring?.kind === 'blocked'} aria-hidden="true">{initial}
     {#if ring}
       <!-- Quota and pace remain visible during activity. -->
@@ -36,10 +117,20 @@
   {#if selected}<span class="selected-mark" aria-hidden="true">✓</span>{/if}
 </button>
 
+{#if tipOpen && ring}
+  <div id={tipId} class="quota-tip" class:below={tipPos.place === 'below'}
+    class:align-start={tipPos.align === 'start'} class:align-end={tipPos.align === 'end'}
+    role="tooltip" data-testid="agent-quota-tooltip"
+    style="left:{tipPos.left}px;top:{tipPos.top}px">
+    {ring.label}
+  </div>
+{/if}
+
 <style>
   /* Every tile is the same size so a set of them reads as a grid (2026-10-11). */
   .agent-tile { display:flex; align-items:center; gap:8px; width:140px; height:48px; padding:0 8px; text-align:left;
-    background:var(--agent-fill); border:1px solid var(--agent-border); border-radius:10px; }
+    background:var(--agent-fill); border:1px solid var(--agent-border); border-radius:10px;
+    -webkit-touch-callout:none; user-select:none; }
   .agent-tile:hover { border-color:var(--agent-bright); }
   .agent-tile[aria-pressed=true] { border-color:var(--agent-bright); border-width:2px; background:var(--agent-fill-on); color:var(--text); font-weight:400; }
   /* Fade just the edge and halo. Keep both inside the scrolling row when it clips. */
@@ -67,6 +158,14 @@
   .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .working { font-size:11px; color:var(--agent-bright); line-height:1.1; }
   .selected-mark { color:var(--agent-bright); font-weight:700; }
+  .quota-tip { position:fixed; z-index:40; pointer-events:none; --tip-x:-50%; --tip-y:-100%;
+    transform:translate(var(--tip-x), var(--tip-y));
+    max-width:min(280px, calc(100vw - 24px)); padding:6px 10px; border-radius:8px;
+    background:var(--elevated); color:var(--text); border:1px solid var(--border);
+    box-shadow:0 6px 20px rgb(0 0 0 / 0.35); font-size:12px; line-height:1.3; text-align:center; }
+  .quota-tip.below { --tip-y:0; }
+  .quota-tip.align-start { --tip-x:0; text-align:left; }
+  .quota-tip.align-end { --tip-x:-100%; text-align:right; }
   @keyframes agent-glow { from { opacity:0.35; } to { opacity:1; } }
   @media (prefers-reduced-motion:reduce) { .agent-working::before, .agent-working .badge::before { animation:none; } }
 </style>
