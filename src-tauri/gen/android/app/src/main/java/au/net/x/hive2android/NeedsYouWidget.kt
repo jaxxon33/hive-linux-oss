@@ -66,7 +66,10 @@ class NeedsYouWidget : AppWidgetProvider() {
         200 -> {
           val fresh = NeedsYou.parse(body, asked) ?: return render(context)
           // The page may have saved a newer one meanwhile.
-          if ((read(context)?.fetchedAt ?: 0) <= asked) save(context, fresh)
+          if ((read(context)?.fetchedAt ?: 0) <= asked) {
+            save(context, fresh)
+            if (fresh.items.isEmpty()) HivePush.clearNotifications(context)
+          }
         }
         401, 403 -> save(context, null)
         else -> render(context)

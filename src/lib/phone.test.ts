@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { needsYouSnapshot, notificationState, notificationText, phone, trackSend } from './phone'
+import { clearNotificationsIfZero, needsYouSnapshot, notificationState, notificationText, phone, trackSend } from './phone'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,4 +39,17 @@ it('hands the widget only the threads that need you', () => {
   const payload = { revision: 1, generatedAt: '', needsYou: 1, counts: {} as never, channels: [], threads: [thread, { ...thread, rootId: 'b', status: 'snoozed' as const }] }
   expect(JSON.parse(needsYouSnapshot(payload, 5))).toEqual({ fetchedAt: 5, threads: [{ rootId: 'a', channelId: 'c', status: 'needs_you', title: 'Start',
     lastLabel: 'Bee', lastSnippet: 'Ready?', lastAt: '2026-01-01T00:00:00Z', reportKind: null, waiting: null }] })
+})
+
+it('clears Android notifications only when nothing needs you', () => {
+  clearNotificationsIfZero(0)
+  vi.stubGlobal('__hivePhone', {})
+  clearNotificationsIfZero(0)
+  const clearNotifications = vi.fn()
+  vi.stubGlobal('__hivePhone', { clearNotifications })
+  clearNotificationsIfZero(2)
+  clearNotificationsIfZero(1)
+  expect(clearNotifications).not.toHaveBeenCalled()
+  clearNotificationsIfZero(0)
+  expect(clearNotifications).toHaveBeenCalledTimes(1)
 })

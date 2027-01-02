@@ -295,8 +295,6 @@ object HivePush {
     }
   }
 
-  private const val NUDGE_TAG = "send-nudge"
-
   /** "Message not sent", after leaving Hive too soon. One at a time; a later one replaces it quietly. */
   fun showNudge(context: Context, nudge: Nudge) {
     if (!canNotify(context)) return
@@ -310,13 +308,33 @@ object HivePush {
       .setAutoCancel(true)
       .setContentIntent(openThread(context, nudge.rootId, null))
     try {
-      NotificationManagerCompat.from(context).notify(NUDGE_TAG, 1, builder.build())
+      NotificationManagerCompat.from(context).notify(SEND_NUDGE_TAG, 1, builder.build())
     } catch (e: SecurityException) {
       Log.w(TAG, "notify: $e")
     }
   }
 
-  fun clearNudge(context: Context) = NotificationManagerCompat.from(context).cancel(NUDGE_TAG, 1)
+  fun clearNudge(context: Context) = NotificationManagerCompat.from(context).cancel(SEND_NUDGE_TAG, 1)
+
+  /** Clear inbox notifications (and the launcher badge they drive) when nothing needs the owner. */
+  fun clearNotifications(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    if (manager == null) {
+      NotificationManagerCompat.from(context).cancelAll()
+      return
+    }
+    val active = try {
+      manager.activeNotifications.orEmpty().map { ActiveNotification(it.tag, it.id) }
+    } catch (e: Exception) {
+      Log.w(TAG, "activeNotifications: $e")
+      manager.cancelAll()
+      return
+    }
+    when (val plan = planClearNotifications(active, SEND_NUDGE_TAG)) {
+      ClearPlan.CancelAll -> manager.cancelAll()
+      is ClearPlan.CancelEach -> for (n in plan.targets) manager.cancel(n.tag, n.id)
+    }
+  }
 
   /** After a button failed: say so and keep a way into the thread. */
   fun showFailure(context: Context, rootId: String, what: String) {

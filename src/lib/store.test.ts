@@ -18,8 +18,8 @@ import { ApiError } from './api'
 import { hive } from './store.svelte'
 import type { TriagePayload } from './types'
 
-const inbox = (revision: number) =>
-  ({ revision, generatedAt: '', needsYou: 0, counts: {}, threads: [], channels: [] }) as unknown as TriagePayload
+const inbox = (revision: number, needsYou = 0) =>
+  ({ revision, generatedAt: '', needsYou, counts: {}, threads: [], channels: [] }) as unknown as TriagePayload
 const working = { generatedAt: '', entries: [] }
 const offline = () => new ApiError('network', "Network error: couldn't reach the server.")
 
@@ -179,5 +179,40 @@ describe('access the server has taken away', () => {
     await hive.refresh()
     expect(hive.device?.paired).toBe(true)
     expect(hive.payload?.revision).toBe(1)
+  })
+})
+
+describe('Android notifications when nothing needs you', () => {
+  it('clears notifications when a live refresh reaches zero, and not while work remains', async () => {
+    const clearNotifications = vi.fn()
+    const needsYou = vi.fn()
+    vi.stubGlobal('__hivePhone', { clearNotifications, needsYou })
+
+    server.triage.mockResolvedValueOnce(inbox(1, 2))
+    await hive.refresh()
+    expect(clearNotifications).not.toHaveBeenCalled()
+
+    server.triage.mockResolvedValueOnce(inbox(2, 0))
+    await hive.refresh()
+    expect(clearNotifications).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not clear notifications on a superseded zero response or a failed refresh', async () => {
+    const clearNotifications = vi.fn()
+    const needsYou = vi.fn()
+    vi.stubGlobal('__hivePhone', { clearNotifications, needsYou })
+
+    const slow = later<TriagePayload>()
+    server.triage.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(inbox(2, 1))
+    const first = hive.refresh()
+    await vi.advanceTimersByTimeAsync(0)
+    await hive.refresh()
+    slow.resolve(inbox(1, 0))
+    await first
+    expect(clearNotifications).not.toHaveBeenCalled()
+
+    server.triage.mockRejectedValueOnce(offline())
+    await hive.refresh()
+    expect(clearNotifications).not.toHaveBeenCalled()
   })
 })

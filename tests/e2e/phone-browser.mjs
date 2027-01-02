@@ -77,17 +77,25 @@ try {
     const note = (name, result) => (...args) => { window.native.push([name, ...args]); return result };
     window.__hivePhone = {
       send: note('send'), setViewing: note('viewing'), needsYou: note('needsYou'), setDark: note('dark'), copy: note('copy'),
+      clearNotifications: note('clearNotifications'),
       savePhoto: note('savePhoto', 'Pictures/Hive'), sharePhoto: note('sharePhoto', true),
       notifications: () => JSON.stringify(window.settings), openNotificationSettings: note('openSettings'),
       setNotifications: (on) => { window.settings.on = on },
     };
     const project = (channelId, channelName) => ({ channelId, channelName, channelType: 'stream', status: 'needs_you', counts: { needs_you: 1, in_flight: 0, snoozed: 0, settled: 0 }, lastAt: now() });
-    const payload = () => ({
-      revision: 1, generatedAt: now(), needsYou: 1,
-      counts: { decisions: 1, done: 0, unclassified: 0, waiting: 0, seedsDue: 0 },
-      channels: [project(channel, 'fixture'), project(other, 'second')],
-      threads: [{ rootId: root, channelId: channel, channelName: 'fixture', channelType: 'stream', rootAt: now(), rootSnippet: 'Review plan', title: 'Review plan', lastId: root, lastAt: now(), lastLabel: 'Fixture agent', lastSnippet: 'Ready?', status: 'needs_you', reportKind: 'question', count: 2 }],
-    });
+    const payload = () => window.inboxEmpty
+      ? {
+          revision: 2, generatedAt: now(), needsYou: 0,
+          counts: { decisions: 0, done: 0, unclassified: 0, waiting: 0, seedsDue: 0 },
+          channels: [project(channel, 'fixture'), project(other, 'second')],
+          threads: [],
+        }
+      : {
+          revision: 1, generatedAt: now(), needsYou: 1,
+          counts: { decisions: 1, done: 0, unclassified: 0, waiting: 0, seedsDue: 0 },
+          channels: [project(channel, 'fixture'), project(other, 'second')],
+          threads: [{ rootId: root, channelId: channel, channelName: 'fixture', channelType: 'stream', rootAt: now(), rootSnippet: 'Review plan', title: 'Review plan', lastId: root, lastAt: now(), lastLabel: 'Fixture agent', lastSnippet: 'Ready?', status: 'needs_you', reportKind: 'question', count: 2 }],
+        };
     const question = (id, content) => ({ id, pubkey: agent, label: 'Fixture agent', createdAt: now(), content, mentionsOwner: true, choices: { questions: [{ prompt: null, multiple: false, options: ['Yes', 'No'] }], answered: false } });
     window.__TAURI_INTERNALS__ = {
       invoke: async (cmd, given) => {
@@ -153,6 +161,7 @@ try {
   assert.deepEqual(await evaluate(`window.native.filter(n=>n[0]==='dark')`), [['dark', true]], 'Android bars follow the page')
   const widget = JSON.parse(await evaluate(`window.native.filter(n=>n[0]==='needsYou').at(-1)[1]`))
   assert.deepEqual(widget.threads.map((t) => [t.rootId, t.reportKind]), [[ROOT, 'question']])
+  assert.deepEqual(await evaluate(`window.native.filter(n=>n[0]==='clearNotifications')`), [])
   await shot('home')
 
   // A thread link opens the thread; the header names it once and the action bar does not repeat it.
@@ -290,6 +299,12 @@ try {
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.telemetry')).display`), 'none')
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true)
   await shot('landscape')
+
+  // When needsYou reaches 0 on a live refresh, Android notifications and badge are cleared.
+  await evaluate('window.native=[]; window.inboxEmpty=true')
+  await hide(false)
+  await until(`window.native.some(n=>n[0]==='clearNotifications')`)
+  assert.deepEqual(await evaluate(`window.native.filter(n=>n[0]==='clearNotifications')`), [['clearNotifications']])
   console.log('PASS: phone-browser')
 } finally {
   vite.kill()
