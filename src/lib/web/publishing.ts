@@ -98,7 +98,8 @@ export async function sendMessage(a: Args): Promise<Outcome> {
   const { channelId, rootId = null, content, recipients, requestId = null } = a as
     { channelId: string; rootId: string | null; content: string; recipients: string[]; requestId: string | null }
   if (!validId(channelId) || (rootId && !hex64(rootId))) throw invalid('Invalid project or thread.')
-  if (requestId && !hex64(requestId)) throw invalid('Invalid approval request.')
+  if (requestId && (!rootId || !hex64(requestId))) throw invalid('Invalid approval request.')
+  if (typeof content !== 'string' || !Array.isArray(recipients)) throw invalid('Invalid message.')
   // An approval reply has a draft of its own, so it never freezes the composer.
   const key = draftKey(channelId, rootId) + (requestId ? `|req|${requestId}` : '')
   return once(`send|${key}`, async () => {
@@ -138,7 +139,10 @@ export async function sendMessage(a: Args): Promise<Outcome> {
 
 // ---- reactions, DMs, members ----
 
-export const reactions = (root: string) => get(`/api/reactions?root=${root}`)
+export const reactions = (root: string) => {
+  if (!hex64(root)) throw invalid('Invalid thread.')
+  return get(`/api/reactions?root=${root}`)
+}
 
 export async function react({ root, eventId, author, emoji }: Args) {
   if (![root, eventId, author].every(hex64) || !['👍', '❤️', '🎉', '👀', '✅'].includes(emoji)) throw invalid('Invalid reaction.')
@@ -149,6 +153,7 @@ export async function react({ root, eventId, author, emoji }: Args) {
 }
 
 export async function dmOpen({ participants }: Args): Promise<string> {
+  if (!Array.isArray(participants)) throw invalid('Choose one to eight other people.')
   const { ownerPubkey } = await chatConfig()
   const peers = [...new Set(participants as string[])].sort()
   if (!peers.length || peers.length > 8 || peers.length !== participants.length ||
@@ -159,7 +164,7 @@ export async function dmOpen({ participants }: Args): Promise<string> {
   const find = async () => {
     const dm = await get<{ channelId?: string | null; hidden?: boolean }>(`/api/dms?participants=${peers.join(',')}`)
     if (!dm.channelId || dm.hidden === true) return null
-    actions.clearAll(action)
+    actions.clearAll(`${action}|`)
     return dm.channelId
   }
   const existing = await find()
@@ -190,7 +195,7 @@ export async function memberChange({ channelId, pubkey, add }: Args): Promise<Me
   if (existing?.role === 'owner' || existing?.role === 'admin') throw invalid('Owners and admins cannot be removed here.')
   const action = `member:${channelId}:${pubkey}:${add}`
   if (add === !!existing) {
-    actions.clearAll(action)
+    actions.clearAll(`${action}|`)
     return roster
   }
   const tags = [['h', channelId], ['p', pubkey]]
@@ -203,7 +208,7 @@ export async function memberChange({ channelId, pubkey, add }: Args): Promise<Me
   for (let n = 0; n < 5; n++) {
     const next = await members(channelId)
     if (next.some(m => m.pubkey === pubkey) === add) {
-      actions.clearAll(action)
+      actions.clearAll(`${action}|`)
       return next
     }
     await pause(250)
@@ -215,9 +220,14 @@ export async function memberChange({ channelId, pubkey, add }: Args): Promise<Me
 /** Add an agent to a project with the bot role, unless it is already there. */
 export async function addBot(channelId: string, pubkey: string) {
   if (!uuid(channelId)) throw invalid('Invalid project.')
+  if (!hex64(pubkey)) throw invalid('Invalid member identity.')
   const { ownerPubkey } = await chatConfig()
   const roster = await members(channelId)
   if (!manages(roster, ownerPubkey)) throw invalid('Only the project owner or an admin can add agents.')
+  const existing = roster.find(m => m.pubkey === pubkey)
+  if (pubkey === ownerPubkey || existing?.role === 'owner' || existing?.role === 'admin') {
+    throw invalid('Owners and admins cannot be added as bots.')
+  }
   const isBot = (list: Member[]) => list.some(m => m.pubkey === pubkey && m.role === 'bot')
   if (!isBot(roster)) {
     await publish(`hosted-member:${channelId}:${pubkey}`, 9000, [['h', channelId], ['p', pubkey], ['role', 'bot']], '')

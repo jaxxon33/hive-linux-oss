@@ -127,6 +127,8 @@ export async function publish(action: string, kind: number, tags: string[][], co
   })
 }
 
+const SAFE_MIME = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
+
 export async function upload(config: ChatConfig, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<Attachment> {
   if (!bytes.length || bytes.length > MAX_UPLOAD) throw invalid('Choose a nonempty file up to 50 MB.')
   const url = parse(config.relayUrl.replace(/^ws(s?):/i, 'http$1:'))
@@ -139,13 +141,30 @@ export async function upload(config: ChatConfig, name: string, bytes: Uint8Array
     { 'X-SHA-256': hash, 'Content-Type': 'application/octet-stream' })
   if (!reply.ok) throw failure('upload', `Upload refused (HTTP ${reply.status}). Your draft is saved.`)
   const got = (await reply.json().catch(() => null)) as Partial<Attachment> | null
-  if (!got) throw failure('upload', "The relay didn't confirm this file.")
-  const media = parse(String(got.url))
-  if (got.sha256 !== hash || got.size !== bytes.length || !got.type || media.protocol !== 'https:' ||
-    media.hostname !== config.mediaHost || !media.pathname.startsWith(`/media/${hash}.`) || media.search || media.hash) {
+  if (!got || typeof got !== 'object') throw failure('upload', "The relay didn't confirm this file.")
+  let media: URL
+  try {
+    if (typeof got.url !== 'string') throw badAddress()
+    media = parse(got.url)
+  } catch {
     throw failure('upload', 'The relay returned an unexpected file descriptor.')
   }
-  return { name: [...name].slice(0, 200).join(''), url: String(got.url), sha256: hash, size: bytes.length, type: got.type }
+  const mime = typeof got.type === 'string' ? got.type.trim() : ''
+  const validPath = new RegExp(`^/media/${hash}\\.[a-z0-9]{1,16}$`, 'i').test(media.pathname)
+  if (
+    got.sha256 !== hash ||
+    got.size !== bytes.length ||
+    !SAFE_MIME.test(mime) ||
+    media.protocol !== 'https:' ||
+    !config.mediaHost ||
+    media.hostname.toLowerCase() !== config.mediaHost.toLowerCase() ||
+    !validPath ||
+    media.search ||
+    media.hash
+  ) {
+    throw failure('upload', 'The relay returned an unexpected file descriptor.')
+  }
+  return { name: [...name].slice(0, 200).join(''), url: got.url, sha256: hash, size: bytes.length, type: mime }
 }
 
 /** The filename is presentation only; never let it inject Markdown. */
