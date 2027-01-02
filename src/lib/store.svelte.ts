@@ -15,7 +15,7 @@ import { TelemetryFlightGuard, nextTelemetryDelay, shouldFetchVersion } from './
 import { trace } from './thread-trace'
 import { clearInbox, loadInbox, saveInbox } from './inbox-cache'
 import { feedback } from './feedback.svelte'
-import { needsYouSnapshot, phone } from './phone'
+import { clearNotificationsIfZero, needsYouSnapshot, phone } from './phone'
 
 /** How long the Undo toast shows. */
 export const UNDO_MS = 5000
@@ -510,6 +510,7 @@ class Hive {
       const viewingRootId = this.route.name === 'thread' ? this.route.rootId : null
       feedback.observeTriage(payload.threads, viewingRootId)
       phone()?.needsYou(needsYouSnapshot(payload, Date.now()))
+      clearNotificationsIfZero(payload.needsYou)
       void this.keepInbox(epoch, payload)
     } catch (e) {
       if (superseded()) return

@@ -57,6 +57,10 @@ class HivePhone(private val activity: Activity) {
     activity.startActivity(intent)
   }
 
+  /** Clear inbox notifications and their launcher badge when nothing needs the owner. */
+  @JavascriptInterface
+  fun clearNotifications() = HivePush.clearNotifications(context)
+
   /** This phone was just approved: ask to notify, and register for notifications now. */
   @JavascriptInterface
   fun paired() = onScreen { (activity as? MainActivity)?.paired() }

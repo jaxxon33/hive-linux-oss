@@ -8,6 +8,8 @@ interface PhoneBridge {
   notifications(): string
   setNotifications(on: boolean): void
   openNotificationSettings(): void
+  /** Clear inbox notifications and their launcher badge when nothing needs you. */
+  clearNotifications(): void
   /** What the owner calls this phone, or its model. */
   deviceName(): string
   /** This phone was just approved: ask to notify, and register for notifications now. */
@@ -63,6 +65,11 @@ export function notificationText({ on, allowed }: NotificationState, paired: boo
   return allowed
     ? "Allowed. You'll be told when a new reply needs you."
     : 'Blocked by Android. Open the phone settings and allow notifications for Hive 2.'
+}
+
+/** Clear the Android notification tray and launcher badge once nothing needs you. */
+export function clearNotificationsIfZero(needsYou: number): void {
+  if (needsYou === 0) phone()?.clearNotifications?.()
 }
 
 /** What the home-screen widget needs from the inbox: only the threads that need the owner. */
