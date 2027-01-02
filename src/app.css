@@ -274,6 +274,9 @@ kbd { background: var(--panel); border: 1px solid var(--border); border-radius: 
   .settings { gap: 18px; }
   .pair-code { font-size: 34px; letter-spacing: 3px; }
   .message { padding: 10px 12px; }
+  /* Like the iPhone: 1–2 Drive videos stack vertically full-width; 3+ stay a horizontal strip. */
+  .drive-videos:not(.many) { flex-direction: column; overflow-x: visible; }
+  .drive-videos:not(.many) .drive-video { flex: 0 0 auto; width: 100%; max-width: 360px; }
 }
 
 @media (max-width: 600px) {
