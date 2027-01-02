@@ -161,7 +161,7 @@ async function desktopFrame() {
   const jpeg = reply.status === 200 && picture.length <= 4 * 1024 * 1024 && picture[0] === 0xff && picture[1] === 0xd8
   return {
     status: reply.status, reason: header('reason'), epoch: header('epoch'), gen: number('gen'), state: header('state'),
-    ageMs: number('frame-age-ms'), displayId: header('display'), jpegBase64: jpeg ? base64(picture) : null,
+    ageMs: number('frame-age-ms'), displayId: header('display'), capturedAt: header('captured-at'), jpegBase64: jpeg ? base64(picture) : null,
   }
 }
 
