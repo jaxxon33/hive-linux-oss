@@ -40,6 +40,7 @@ export interface DesktopFrame {
   ageMs?: number | null
   jpegBase64?: string | null
   displayId?: string | null
+  capturedAt?: string | null
 }
 
 export interface ShownFrame {
@@ -48,6 +49,7 @@ export interface ShownFrame {
   note: string | null
   identity: string | null
   receivedAt: number | null
+  capturedAt: string | null
 }
 
 export function showsTile(http: DesktopHttp | null | undefined): boolean {
@@ -153,7 +155,7 @@ export function desktopIdentity(status: DesktopStatus | null): string | null {
 }
 
 export function emptyFrame(note: string | null = null): ShownFrame {
-  return { jpegBase64: null, ageMs: null, note, identity: null, receivedAt: null }
+  return { jpegBase64: null, ageMs: null, note, identity: null, receivedAt: null, capturedAt: null }
 }
 
 export function frameAge(frame: ShownFrame, now: number): number | null {
@@ -180,13 +182,34 @@ export function statusWarnings(status: DesktopStatus | null): string[] {
   return warnings
 }
 
+/** ISO-8601 capture times sort in time order. Anything else is not compared. */
+export function captureIsOlder(held: string | null | undefined, incoming: string | null | undefined): boolean {
+  if (!held || !incoming || !held.includes('T') || !incoming.includes('T')) return false
+  return incoming < held
+}
+
+export function sameCapture(held: string | null | undefined, incoming: string | null | undefined): boolean {
+  return !!held && !!incoming && held === incoming
+}
+
 export function nextFrame(previous: ShownFrame, status: DesktopStatus | null, frame: DesktopFrame, now = performance.now()): ShownFrame {
   if (!status) return emptyFrame()
+  const identity = desktopIdentity(status)
   if (frameCurrent(status, frame)) {
-    return { jpegBase64: frame.jpegBase64 ?? null, ageMs: frame.ageMs ?? null, note: null,
-      identity: desktopIdentity(status), receivedAt: now }
+    if (shownFrameCurrent(previous, status, now)) {
+      if (captureIsOlder(previous.capturedAt, frame.capturedAt)) return previous
+      if (sameCapture(previous.capturedAt, frame.capturedAt)) return previous.note ? { ...previous, note: null } : previous
+    }
+    return {
+      jpegBase64: frame.jpegBase64 ?? null,
+      ageMs: frame.ageMs ?? null,
+      note: null,
+      identity,
+      receivedAt: now,
+      capturedAt: frame.capturedAt ?? null,
+    }
   }
-  const blank = (note: string | null = null): ShownFrame => ({ ...emptyFrame(note), identity: desktopIdentity(status) })
+  const blank = (note: string | null = null): ShownFrame => ({ ...emptyFrame(note), identity })
   const retained = shownFrameCurrent(previous, status, now) ? previous : blank()
   if (frame.status === 204 && keepFrame(frame.reason)) return retained
   if (frame.status === 204) {

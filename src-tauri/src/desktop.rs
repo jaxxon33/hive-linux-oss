@@ -24,6 +24,7 @@ pub struct DesktopFrame {
     pub state: Option<String>,
     pub age_ms: Option<u64>,
     pub display_id: Option<String>,
+    pub captured_at: Option<String>,
     pub jpeg_base64: Option<String>,
 }
 
@@ -104,6 +105,7 @@ pub fn frame_from(status: u16, headers: &[(String, String)], body: &[u8]) -> Des
         state,
         age_ms,
         display_id: header(headers, "x-desktop-display").map(str::to_string),
+        captured_at: header(headers, "x-desktop-captured-at").map(str::to_string),
         jpeg_base64: jpeg.then(|| base64::engine::general_purpose::STANDARD.encode(body)),
     }
 }
@@ -157,6 +159,10 @@ mod tests {
             ("X-Desktop-Epoch".into(), "epoch-1".into()),
             ("X-Desktop-Gen".into(), "4".into()),
             ("X-Desktop-Display".into(), "display-1".into()),
+            (
+                "X-Desktop-Captured-At".into(),
+                "2026-10-17T00:00:02.000Z".into(),
+            ),
             ("X-Desktop-Frame-Age-Ms".into(), "265".into()),
             ("Content-Type".into(), "image/jpeg".into()),
         ];
@@ -165,6 +171,10 @@ mod tests {
         assert_eq!(jpeg.age_ms, Some(265));
         assert_eq!(jpeg.gen, Some(4));
         assert_eq!(jpeg.display_id.as_deref(), Some("display-1"));
+        assert_eq!(
+            jpeg.captured_at.as_deref(),
+            Some("2026-10-17T00:00:02.000Z")
+        );
         let text = frame_from(200, &headers, b"not a jpeg");
         assert!(text.jpeg_base64.is_none());
         let empty = frame_from(

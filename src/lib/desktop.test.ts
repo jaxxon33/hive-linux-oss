@@ -7,6 +7,8 @@ import {
   statusWarnings,
   agentHolds,
   canResume,
+  captureIsOlder,
+  sameCapture,
   frameCurrent,
   holderLine,
   isStale,
@@ -129,5 +131,81 @@ describe('desktop picture freshness', () => {
     expect(statusWarnings(status({ frame_capture: ' idle ' }))).toEqual([])
     expect(statusWarnings(status({ state: 'draining' }))).toEqual(['Shutting down.'])
     expect(statusWarnings(status())).toEqual([])
+  })
+})
+
+describe('desktop capture-time ordering', () => {
+  const baseStatus = () => status({ display: { instance_id: 'disp-a' } })
+  const frame = (over: Partial<DesktopFrame> = {}): DesktopFrame => ({
+    status: 200,
+    epoch: 'epoch-1',
+    gen: 4,
+    state: 'agent',
+    displayId: 'disp-a',
+    ageMs: 200,
+    jpegBase64: 'newer==',
+    capturedAt: '2026-10-17T00:00:02.000Z',
+    ...over,
+  })
+
+  it('drops an older x-desktop-captured-at frame inside the same epoch, generation and display', () => {
+    const current = nextFrame(emptyFrame(), baseStatus(), frame(), 1000)
+    const older = nextFrame(current, baseStatus(), frame({ jpegBase64: 'older==', ageMs: 100, capturedAt: '2026-10-17T00:00:01.000Z' }), 1500)
+    expect(older).toEqual(current)
+    expect(older.jpegBase64).toBe('newer==')
+    expect(older.capturedAt).toBe('2026-10-17T00:00:02.000Z')
+    expect(older.receivedAt).toBe(1000)
+  })
+
+  it('keeps the existing frame without resetting age when the identical capture arrives again', () => {
+    const current = nextFrame(emptyFrame(), baseStatus(), frame(), 1000)
+    const repeated = nextFrame(current, baseStatus(), frame({ jpegBase64: 'newer==', ageMs: 50 }), 1600)
+    expect(repeated).toEqual(current)
+    expect(repeated.receivedAt).toBe(1000)
+
+    const afterBlip = nextFrame(current, baseStatus(), { status: 502 }, 1500)
+    expect(afterBlip.note).toContain('unavailable')
+    const recoveredSame = nextFrame(afterBlip, baseStatus(), frame(), 1700)
+    expect(recoveredSame.note).toBeNull()
+    expect(recoveredSame.receivedAt).toBe(1000)
+  })
+
+  it('adopts a newer capture in the same epoch and an earlier clock after an epoch or generation change', () => {
+    const current = nextFrame(emptyFrame(), baseStatus(), frame(), 1000)
+    const newer = nextFrame(current, baseStatus(), frame({ jpegBase64: 'freshest==', capturedAt: '2026-10-17T00:00:03.000Z' }), 1500)
+    expect(newer.jpegBase64).toBe('freshest==')
+    expect(newer.capturedAt).toBe('2026-10-17T00:00:03.000Z')
+    expect(newer.receivedAt).toBe(1500)
+
+    const restarted = status({ epoch: 'epoch-2', gen: 1, display: { instance_id: 'disp-a' } })
+    const restartFrame = nextFrame(newer, restarted, frame({
+      epoch: 'epoch-2',
+      gen: 1,
+      jpegBase64: 'restarted==',
+      capturedAt: '2026-10-17T00:00:01.000Z',
+    }), 2000)
+    expect(restartFrame.jpegBase64).toBe('restarted==')
+    expect(restartFrame.capturedAt).toBe('2026-10-17T00:00:01.000Z')
+
+    const nextGen = status({ epoch: 'epoch-2', gen: 2, display: { instance_id: 'disp-a' } })
+    const nextGenFrame = nextFrame(restartFrame, nextGen, frame({
+      epoch: 'epoch-2',
+      gen: 2,
+      jpegBase64: 'gen2==',
+      capturedAt: '2026-10-17T00:00:00.500Z',
+    }), 2200)
+    expect(nextGenFrame.jpegBase64).toBe('gen2==')
+  })
+
+  it('ignores absent or non-ISO capture headers so older servers keep working', () => {
+    expect(captureIsOlder('2026-10-17T00:00:02.000Z', '2026-10-17T00:00:01.000Z')).toBe(true)
+    expect(captureIsOlder('2026-10-17T00:00:02.000Z', 'not-a-timestamp')).toBe(false)
+    expect(captureIsOlder(null, '2026-10-17T00:00:01.000Z')).toBe(false)
+    expect(sameCapture(null, null)).toBe(false)
+    expect(sameCapture('2026-10-17T00:00:02.000Z', '2026-10-17T00:00:02.000Z')).toBe(true)
+
+    const current = nextFrame(emptyFrame(), baseStatus(), frame({ capturedAt: null, jpegBase64: 'a==' }), 1000)
+    const next = nextFrame(current, baseStatus(), frame({ capturedAt: null, jpegBase64: 'b==' }), 1400)
+    expect(next.jpegBase64).toBe('b==')
   })
 })
