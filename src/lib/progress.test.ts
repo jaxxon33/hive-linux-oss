@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isOwner, itemKey, latestReply, progressTone, threadItemsFromRead, type ThreadItem } from './progress'
+import { isOwner, itemKey, latestReply, normalizeProgressState, progressTone, threadItemsFromRead, type ThreadItem } from './progress'
 import type { ThreadEvent, ThreadRead } from './types'
 
 const OWNER = 'owner-key'
@@ -46,6 +46,37 @@ describe('progress cards', () => {
     }
     expect(shape(threadItemsFromRead(read))).toEqual(['ask', 'a'])
     expect(threadItemsFromRead(null)).toEqual([])
+  })
+
+  it('falls back to flat messages when a newer server sends an unknown or malformed item kind', () => {
+    const events = [post('ask', 'Owner', '@Sol go'), post('a', 'Sol', 'Summary')]
+    const unknownKind = {
+      ownerPubkey: OWNER,
+      events,
+      items: [
+        { kind: 'message', eventId: 'ask' },
+        { kind: 'digest', summary: 'Future server item' },
+      ],
+    } as unknown as ThreadRead
+    expect(shape(threadItemsFromRead(unknownKind))).toEqual(['ask', 'a'])
+
+    const malformedCard = {
+      ownerPubkey: OWNER,
+      events,
+      items: [{ kind: 'card' }],
+    } as unknown as ThreadRead
+    expect(shape(threadItemsFromRead(malformedCard))).toEqual(['ask', 'a'])
+  })
+
+  it('normalizes unknown future card states to inProgress', () => {
+    expect(normalizeProgressState('blocked')).toBe('inProgress')
+    expect(progressTone('blocked')).toBe('inFlight')
+    const read = {
+      ownerPubkey: OWNER,
+      events: [post('a', 'Sol', 'Waiting')],
+      items: [{ kind: 'card', card: { agent: 'Sol', replyIds: ['a'], state: 'blocked' } }],
+    } as unknown as ThreadRead
+    expect(shape(threadItemsFromRead(read))).toEqual(['Sol:a:inProgress'])
   })
 
   it('maps card states to tones and matches owner by key', () => {
