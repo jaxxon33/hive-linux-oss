@@ -41,15 +41,31 @@ export const deviceToken = {
 
 /** Is the owner signed in here? null until the server has been asked. */
 let signedIn: boolean | null = null
+let sessionGeneration = 0
+let sessionFlight: Promise<boolean> | null = null
 
 export async function session(fresh = false): Promise<boolean> {
-  if (fresh || signedIn === null) {
-    const reply = await send('/api/auth/session', { headers: {} }).then(json<{ signedIn?: boolean }>)
-    signedIn = reply.signedIn === true
-  }
-  return signedIn
+  if (!fresh && signedIn !== null) return signedIn
+  if (!fresh && sessionFlight) return sessionFlight
+  const generation = ++sessionGeneration
+  const probe = send('/api/auth/session', { headers: {} })
+    .then(json<{ signedIn?: boolean }>)
+    .then(reply => {
+      const active = reply.signedIn === true
+      if (generation === sessionGeneration) signedIn = active
+      return active
+    })
+    .finally(() => {
+      if (sessionFlight === probe) sessionFlight = null
+    })
+  sessionFlight = probe
+  return probe
 }
-export const setSession = (value: boolean | null) => (signedIn = value)
+export const setSession = (value: boolean | null) => {
+  sessionGeneration += 1
+  sessionFlight = null
+  signedIn = value
+}
 
 export async function send(path: string, init: RequestInit, timeout = 30_000): Promise<Response> {
   try {
@@ -78,7 +94,7 @@ export async function request(method: string, path: string, body?: unknown, time
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const reply = await send(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, timeout)
   // The session may have ended: ask again before the next request.
-  if (reply.status === 401) signedIn = null
+  if (reply.status === 401) setSession(null)
   return reply
 }
 
