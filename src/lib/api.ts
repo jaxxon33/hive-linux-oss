@@ -50,6 +50,7 @@ export interface SigningStatus {
 }
 
 export interface DeviceStatus {
+  id?: string | null
   paired: boolean
   scope?: 'view' | 'triage' | null
   label?: string | null

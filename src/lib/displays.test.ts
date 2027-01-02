@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { cleanCode, displayAccess, tvItems } from './displays'
+import { describe, expect, it, vi } from 'vitest'
+import { allowThisDevice, cleanCode, displayAccess, tvItems } from './displays'
 import { inlineSegments } from './text'
 
 describe('displays', () => {
@@ -26,5 +26,28 @@ describe('displays', () => {
   it('reads a code as people type it', () => {
     expect(cleanCode(' abcd-efgh ')).toBe('ABCDEFGH')
     expect(cleanCode('abc')).toBeNull()
+  })
+
+  it('allows this device to use TVs when paired with an id', async () => {
+    const setDisplays = vi.fn(async () => {})
+    const msg = await allowThisDevice(async () => ({ id: ' dev-42 ' }), setDisplays)
+    expect(msg).toBe('This device can use your TVs.')
+    expect(setDisplays).toHaveBeenCalledWith('dev-42', true)
+  })
+
+  it('refuses to allow TVs when this device is not connected', async () => {
+    const setDisplays = vi.fn(async () => {})
+    for (const status of [{}, { id: null }, { id: '   ' }]) {
+      await expect(allowThisDevice(async () => status, setDisplays))
+        .rejects.toThrow('Connect this device in Settings first.')
+    }
+    expect(setDisplays).not.toHaveBeenCalled()
+  })
+
+  it('surfaces server failures from setDisplays', async () => {
+    await expect(allowThisDevice(
+      async () => ({ id: 'dev-42' }),
+      async () => { throw new Error('Signing key required.') },
+    )).rejects.toThrow('Signing key required.')
   })
 })
